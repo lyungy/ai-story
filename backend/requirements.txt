@@ -1,0 +1,23 @@
+# Web框架
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+python-multipart>=0.0.6
+
+# 配置管理
+pyyaml>=6.0.1
+pydantic>=2.6.0
+
+# 数据库
+sqlalchemy>=2.0.25
+aiosqlite>=0.19.0
+greenlet>=3.0.0
+
+# AI调用
+httpx>=0.26.0
+
+# 日志
+loguru>=0.7.2
+
+# 工具
+aiofiles>=23.2.1
+python-slugify>=8.0.1

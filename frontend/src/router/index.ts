@@ -1,0 +1,87 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/',
+      name: 'Home',
+      component: () => import('@/views/Home.vue'),
+      meta: { title: '首页' }
+    },
+    {
+      path: '/projects/new',
+      name: 'ProjectWizard',
+      component: () => import('@/views/ProjectWizard.vue'),
+      meta: { title: '创建项目' }
+    },
+    {
+      path: '/projects',
+      name: 'ProjectList',
+      component: () => import('@/views/ProjectList.vue'),
+      meta: { title: '项目列表' }
+    },
+    {
+      path: '/projects/:id',
+      name: 'ProjectDashboard',
+      component: () => import('@/views/ProjectDashboard.vue'),
+      meta: { title: '项目工作台' }
+    },
+    {
+      path: '/projects/:id/chapters',
+      name: 'ChapterList',
+      component: () => import('@/views/ChapterList.vue'),
+      meta: { title: '章节管理' }
+    },
+    {
+      path: '/projects/:projectId/chapters/:chapterId',
+      name: 'ChapterEditor',
+      component: () => import('@/views/ChapterEditor.vue'),
+      meta: { title: '章节编辑' }
+    },
+    {
+      path: '/projects/:id/characters',
+      name: 'CharacterList',
+      component: () => import('@/views/CharacterList.vue'),
+      meta: { title: '角色管理' }
+    },
+    {
+      path: '/projects/:id/worldbuilding',
+      name: 'WorldBuilding',
+      component: () => import('@/views/WorldBuilding.vue'),
+      meta: { title: '世界观管理' }
+    },
+    {
+      path: '/projects/:id/indices',
+      name: 'IndexManagement',
+      component: () => import('@/views/IndexManagement.vue'),
+      meta: { title: '索引管理' }
+    },
+    {
+      path: '/projects/:id/consistency',
+      name: 'ConsistencyCheck',
+      component: () => import('@/views/ConsistencyCheck.vue'),
+      meta: { title: '一致性检查' }
+    },
+    {
+      path: '/projects/:id/export',
+      name: 'ExportProject',
+      component: () => import('@/views/ExportProject.vue'),
+      meta: { title: '导出项目' }
+    },
+    {
+      path: '/templates',
+      name: 'TemplateList',
+      component: () => import('@/views/TemplateList.vue'),
+      meta: { title: '模板管理' }
+    },
+    {
+      path: '/settings',
+      name: 'Settings',
+      component: () => import('@/views/Settings.vue'),
+      meta: { title: '系统设置' }
+    }
+  ]
+})
+
+export default router
