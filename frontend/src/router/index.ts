@@ -64,6 +64,12 @@ const router = createRouter({
       meta: { title: '一致性检查' }
     },
     {
+      path: '/projects/:id/settings',
+      name: 'ProjectSettings',
+      component: () => import('@/views/ProjectSettings.vue'),
+      meta: { title: '项目设置' }
+    },
+    {
       path: '/projects/:id/export',
       name: 'ExportProject',
       component: () => import('@/views/ExportProject.vue'),
