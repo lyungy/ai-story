@@ -13,26 +13,31 @@ const project = ref(null)
 const chapter = ref(null)
 const characters = ref([])
 const foreshadowing = ref([])
+const templates = ref([])
 const loading = ref(true)
-const saving = false
+const generating = ref(false)
 const showPreview = ref(false)
 const showContextPanel = ref(false)
+const showPromptPreview = ref(false)
+const promptPreviewData = ref(null)
 
 // 加载数据
 const loadData = async () => {
   loading.value = true
   try {
-    const [projectData, chapterData, charactersData, foreshadowingData] = await Promise.all([
+    const [projectData, chapterData, charactersData, foreshadowingData, templatesData] = await Promise.all([
       api.get(`/projects/${projectId}`),
       api.get(`/chapters/${chapterId}`),
       api.get(`/projects/${projectId}/characters`),
-      api.get(`/projects/${projectId}/foreshadowing`)
+      api.get(`/projects/${projectId}/foreshadowing`),
+      api.get('/templates', { params: { category: 'prompt' } })
     ])
     
     project.value = projectData
     chapter.value = chapterData
     characters.value = charactersData
     foreshadowing.value = foreshadowingData
+    templates.value = templatesData
   } catch (error) {
     ElMessage.error('加载数据失败')
     console.error(error)
@@ -54,60 +59,118 @@ const handleSave = async () => {
   }
 }
 
-// AI生成内容
-const handleAIGenerate = async (type) => {
+// 使用完整Prompt组装的AI生成
+const handleAIGenerate = async (type = 'generate') => {
   const prompts = {
-    generate: '请根据大纲和设定，生成本章的完整内容：',
-    continue: '请从当前位置继续写下去：',
-    rewrite: '请重写选中的段落，使其更加生动：',
-    dialogue: '请为以下场景生成对话：'
+    generate: '请生成本章的完整内容',
+    continue: '请从当前位置继续写下去',
+    rewrite: '请重写选中的段落，使其更加生动',
+    dialogue: '请为以下场景生成对话'
   }
   
   try {
-    const { value: input } = await ElMessageBox.prompt(
-      prompts[type],
-      'AI生成',
+    const { value: userInput } = await ElMessageBox.prompt(
+      prompts[type] + '\n\n可以添加额外的要求或提示：',
+      'AI生成（完整上下文）',
       {
         confirmButtonText: '生成',
         cancelButtonText: '取消',
         inputType: 'textarea',
-        inputPlaceholder: '可以添加额外的要求或提示...'
+        inputPlaceholder: '可选：添加特殊要求...',
+        inputValue: type === 'continue' ? '从上一章结尾自然衔接，继续写下去' : ''
+      }
+    )
+    
+    if (userInput === undefined) return
+    
+    generating.value = true
+    ElMessage.info('正在组装上下文并生成，请稍候...')
+    
+    // 调用新的章节生成接口
+    const result = await api.post('/ai/ai/generate-chapter', {
+      project_id: parseInt(projectId),
+      chapter_id: parseInt(chapterId),
+      provider: 'MiMo',
+      model: 'mimo-v2.5-pro',
+      user_input: userInput,
+      preview_only: false
+    })
+    
+    if (result.success && result.content) {
+      if (type === 'continue') {
+        chapter.value.content = (chapter.value.content || '') + '\n\n' + result.content
+      } else {
+        chapter.value.content = result.content
+      }
+      ElMessage.success(`生成完成！使用了 ${result.prompt?.metadata?.char_count || '?'} 字符上下文`)
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error('生成失败: ' + (error.message || error))
+    }
+  } finally {
+    generating.value = false
+  }
+}
+
+// 预览Prompt（不调用AI）
+const handlePreviewPrompt = async () => {
+  try {
+    generating.value = true
+    
+    const result = await api.post('/ai/ai/preview-prompt', {
+      project_id: parseInt(projectId),
+      chapter_id: parseInt(chapterId),
+      provider: 'MiMo',
+      model: 'mimo-v2.5-pro',
+      preview_only: true
+    })
+    
+    if (result.success) {
+      promptPreviewData.value = result.data
+      showPromptPreview.value = true
+    }
+  } catch (error) {
+    ElMessage.error('预览失败')
+  } finally {
+    generating.value = false
+  }
+}
+
+// 简单模式AI生成（保留旧接口兼容）
+const handleSimpleGenerate = async () => {
+  try {
+    const { value: input } = await ElMessageBox.prompt(
+      '请输入提示词：',
+      'AI生成（简单模式）',
+      {
+        confirmButtonText: '生成',
+        cancelButtonText: '取消',
+        inputType: 'textarea',
       }
     )
     
     if (input === undefined) return
     
-    ElMessage.info('正在生成中，请稍候...')
-    
-    // 构建上下文
-    const context = {
-      project_name: project.value.name,
-      genre: project.value.genre,
-      characters: characters.value.map(c => `${c.name}(${c.role_type}): ${c.identity}`).join('\n'),
-      foreshadowing: foreshadowing.value.map(f => `${f.code}: ${f.description}`).join('\n'),
-      current_chapter: chapter.value.chapter_number,
-      current_content: chapter.value.content
-    }
+    generating.value = true
     
     const result = await api.post('/ai/ai/generate', {
       provider: 'MiMo',
       model: 'mimo-v2.5-pro',
-      prompt: `${JSON.stringify(context)}\n\n${input}`,
+      prompt: input,
       max_tokens: 4000
     })
     
     if (result.content) {
-      if (type === 'continue') {
-        chapter.value.content += '\n\n' + result.content
-      } else {
-        chapter.value.content = result.content
-      }
+      chapter.value.content = result.content
       ElMessage.success('生成完成')
     }
   } catch (error) {
     if (error !== 'cancel') {
       ElMessage.error('生成失败')
     }
+  } finally {
+    generating.value = false
   }
 }
 
@@ -205,19 +268,49 @@ onMounted(loadData)
         <span class="word-count">{{ wordCount }} 字</span>
         
         <el-button-group>
-          <el-button @click="handleAIGenerate('generate')">
+          <el-button 
+            type="primary" 
+            @click="handleAIGenerate('generate')"
+            :loading="generating"
+          >
             <el-icon><MagicStick /></el-icon>
-            AI生成
+            AI生成（完整）
           </el-button>
-          <el-button @click="handleAIGenerate('continue')">
+          <el-button 
+            @click="handleAIGenerate('continue')"
+            :loading="generating"
+          >
             <el-icon><Right /></el-icon>
             续写
           </el-button>
         </el-button-group>
         
+        <el-dropdown>
+          <el-button>
+            更多AI选项
+            <el-icon><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item @click="handlePreviewPrompt">
+                🔍 预览Prompt上下文
+              </el-dropdown-item>
+              <el-dropdown-item @click="handleSimpleGenerate">
+                ⚡ 简单模式生成
+              </el-dropdown-item>
+              <el-dropdown-item divided @click="handleAIGenerate('rewrite')">
+                ✏️ 重写段落
+              </el-dropdown-item>
+              <el-dropdown-item @click="handleAIGenerate('dialogue')">
+                💬 生成对话
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        
         <el-button @click="showContextPanel = !showContextPanel">
           <el-icon><InfoFilled /></el-icon>
-          上下文
+          侧边栏
         </el-button>
         
         <el-button @click="showPreview = !showPreview">
@@ -225,14 +318,14 @@ onMounted(loadData)
           预览
         </el-button>
         
-        <el-button type="primary" @click="handleSave">
+        <el-button type="success" @click="handleSave">
           <el-icon><Check /></el-icon>
           保存
         </el-button>
         
         <el-dropdown>
           <el-button>
-            更多
+            操作
             <el-icon><ArrowDown /></el-icon>
           </el-button>
           <template #dropdown>
@@ -310,6 +403,32 @@ onMounted(loadData)
         </div>
       </div>
     </div>
+    
+    <!-- Prompt预览对话框 -->
+    <el-dialog
+      v-model="showPromptPreview"
+      title="Prompt上下文预览"
+      width="80%"
+      top="5vh"
+    >
+      <div v-if="promptPreviewData" class="prompt-preview">
+        <el-alert type="info" :closable="false" style="margin-bottom: 20px;">
+          <template #title>
+            上下文统计：{{ promptPreviewData.metadata?.char_count }} 字符，约 {{ promptPreviewData.metadata?.token_estimate }} tokens
+            | 包含：{{ promptPreviewData.metadata?.included_sections?.join(', ') }}
+          </template>
+        </el-alert>
+        
+        <el-tabs>
+          <el-tab-pane label="System Prompt">
+            <pre class="prompt-content">{{ promptPreviewData.system }}</pre>
+          </el-tab-pane>
+          <el-tab-pane label="User Prompt">
+            <pre class="prompt-content">{{ promptPreviewData.user }}</pre>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -452,6 +571,21 @@ onMounted(loadData)
     font-size: 16px;
     line-height: 2;
     color: #303133;
+  }
+}
+
+.prompt-preview {
+  .prompt-content {
+    background: #f5f7fa;
+    padding: 20px;
+    border-radius: 4px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    max-height: 500px;
+    overflow-y: auto;
   }
 }
 </style>

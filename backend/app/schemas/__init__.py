@@ -145,6 +145,26 @@ class AIChapterRequest(BaseModel):
     context_types: list[str] = ["world_rules", "characters", "plot", "foreshadowing"]
 
 
+class AIChapterGenerateRequest(BaseModel):
+    """AI章节生成请求（使用完整Prompt组装）"""
+    project_id: int = Field(..., description="项目ID")
+    chapter_id: int = Field(..., description="章节ID")
+    provider: str = Field(..., description="AI提供商名称")
+    model: str = Field(..., description="模型ID")
+    user_input: Optional[str] = Field(None, description="用户补充要求")
+    template_id: Optional[int] = Field(None, description="Prompt模板ID")
+    preview_only: bool = Field(False, description="仅预览Prompt不生成")
+    max_tokens: Optional[int] = None
+    temperature: Optional[float] = None
+
+
+class AIPromptPreview(BaseModel):
+    """AI Prompt预览响应"""
+    system: str
+    user: str
+    metadata: dict
+
+
 # ==================== 通用 Schemas ====================
 
 class ApiResponse(BaseModel):
