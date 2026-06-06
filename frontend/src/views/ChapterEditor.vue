@@ -20,6 +20,7 @@ const showPreview = ref(false)
 const showContextPanel = ref(false)
 const showPromptPreview = ref(false)
 const promptPreviewData = ref(null)
+const isFullscreen = ref(false)
 
 // 加载数据
 const loadData = async () => {
@@ -86,7 +87,6 @@ const handleAIGenerate = async (type = 'generate') => {
     generating.value = true
     ElMessage.info('正在组装上下文并生成，请稍候...')
     
-    // 调用新的章节生成接口
     const result = await api.post('/ai/ai/generate-chapter', {
       project_id: parseInt(projectId),
       chapter_id: parseInt(chapterId),
@@ -113,7 +113,7 @@ const handleAIGenerate = async (type = 'generate') => {
   }
 }
 
-// 预览Prompt（不调用AI）
+// 预览Prompt
 const handlePreviewPrompt = async () => {
   try {
     generating.value = true
@@ -137,7 +137,7 @@ const handlePreviewPrompt = async () => {
   }
 }
 
-// 简单模式AI生成（保留旧接口兼容）
+// 简单模式AI生成
 const handleSimpleGenerate = async () => {
   try {
     const { value: input } = await ElMessageBox.prompt(
@@ -220,10 +220,16 @@ const wordCount = computed(() => {
   return chapter.value?.content?.length || 0
 })
 
+// 预计阅读时间
+const readTime = computed(() => {
+  const minutes = Math.ceil(wordCount.value / 500)
+  return minutes < 1 ? '< 1' : minutes
+})
+
 // 获取角色颜色
 const getRoleColor = (type) => {
-  const colors = { main: '#409eff', supporting: '#67c23a', minor: '#909399' }
-  return colors[type] || '#909399'
+  const colors = { main: '#6366f1', supporting: '#8b5cf6', minor: '#a78bfa' }
+  return colors[type] || '#a78bfa'
 }
 
 // 获取伏笔状态
@@ -232,103 +238,127 @@ const getFSStatus = (status) => {
   return map[status] || status
 }
 
+// 切换全屏
+const toggleFullscreen = () => {
+  isFullscreen.value = !isFullscreen.value
+}
+
 onMounted(loadData)
 </script>
 
 <template>
-  <div class="editor-page" v-loading="loading">
-    <!-- 顶部工具栏 -->
+  <div class="editor-page" :class="{ 'is-fullscreen': isFullscreen }" v-loading="loading">
+    <!-- 顶部导航栏 -->
+    <header class="editor-header">
+      <div class="header-left">
+        <button class="btn-back" @click="router.push(`/projects/${projectId}`)">
+          <el-icon><ArrowLeft /></el-icon>
+          <span>返回</span>
+        </button>
+        
+        <div class="breadcrumb">
+          <span class="project-name">{{ project?.name }}</span>
+          <span class="separator">/</span>
+          <span class="chapter-name" v-if="chapter">第{{ chapter.chapter_number }}章</span>
+        </div>
+      </div>
+      
+      <div class="header-center" v-if="chapter">
+        <input 
+          v-model="chapter.title" 
+          class="title-input"
+          placeholder="输入章节标题..."
+        />
+        <span class="status-badge" :class="chapter.status">
+          {{ chapter.status === 'completed' ? '已完成' : '草稿' }}
+        </span>
+      </div>
+      
+      <div class="header-right">
+        <div class="stats">
+          <span class="stat-item">
+            <span class="stat-value">{{ wordCount.toLocaleString() }}</span>
+            <span class="stat-label">字</span>
+          </span>
+          <span class="stat-divider">·</span>
+          <span class="stat-item">
+            <span class="stat-value">{{ readTime }}</span>
+            <span class="stat-label">分钟</span>
+          </span>
+        </div>
+        
+        <button class="btn-icon" @click="handleSave" title="保存">
+          <el-icon><Check /></el-icon>
+        </button>
+      </div>
+    </header>
+    
+    <!-- 工具栏 -->
     <div class="toolbar">
       <div class="toolbar-left">
-        <el-button @click="router.push(`/projects/${projectId}`)">
-          <el-icon><ArrowLeft /></el-icon>
-          返回工作台
-        </el-button>
+        <div class="tool-group">
+          <button class="tool-btn primary" @click="handleAIGenerate('generate')" :disabled="generating">
+            <el-icon><MagicStick /></el-icon>
+            <span>AI 生成</span>
+          </button>
+          <button class="tool-btn" @click="handleAIGenerate('continue')" :disabled="generating">
+            <el-icon><Right /></el-icon>
+            <span>续写</span>
+          </button>
+        </div>
         
-        <el-divider direction="vertical" />
+        <div class="tool-divider"></div>
         
-        <span class="chapter-info" v-if="chapter">
-          第{{ chapter.chapter_number }}章
-          <el-input 
-            v-model="chapter.title" 
-            placeholder="章节标题"
-            style="width: 200px; margin-left: 10px;"
-          />
-        </span>
-        
-        <el-tag 
-          v-if="chapter"
-          :type="chapter.status === 'completed' ? 'success' : 'info'"
-          style="margin-left: 10px;"
-        >
-          {{ chapter.status === 'completed' ? '已完成' : '草稿' }}
-        </el-tag>
+        <div class="tool-group">
+          <el-dropdown trigger="click">
+            <button class="tool-btn">
+              <span>更多</span>
+              <el-icon class="arrow"><ArrowDown /></el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="handlePreviewPrompt">
+                  <span class="dropdown-icon">🔍</span> 预览Prompt上下文
+                </el-dropdown-item>
+                <el-dropdown-item @click="handleSimpleGenerate">
+                  <span class="dropdown-icon">⚡</span> 简单模式生成
+                </el-dropdown-item>
+                <el-dropdown-item divided @click="handleAIGenerate('rewrite')">
+                  <span class="dropdown-icon">✏️</span> 重写段落
+                </el-dropdown-item>
+                <el-dropdown-item @click="handleAIGenerate('dialogue')">
+                  <span class="dropdown-icon">💬</span> 生成对话
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </div>
       
       <div class="toolbar-right">
-        <span class="word-count">{{ wordCount }} 字</span>
-        
-        <el-button-group>
-          <el-button 
-            type="primary" 
-            @click="handleAIGenerate('generate')"
-            :loading="generating"
-          >
-            <el-icon><MagicStick /></el-icon>
-            AI生成（完整）
-          </el-button>
-          <el-button 
-            @click="handleAIGenerate('continue')"
-            :loading="generating"
-          >
-            <el-icon><Right /></el-icon>
-            续写
-          </el-button>
-        </el-button-group>
-        
-        <el-dropdown>
-          <el-button>
-            更多AI选项
-            <el-icon><ArrowDown /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item @click="handlePreviewPrompt">
-                🔍 预览Prompt上下文
-              </el-dropdown-item>
-              <el-dropdown-item @click="handleSimpleGenerate">
-                ⚡ 简单模式生成
-              </el-dropdown-item>
-              <el-dropdown-item divided @click="handleAIGenerate('rewrite')">
-                ✏️ 重写段落
-              </el-dropdown-item>
-              <el-dropdown-item @click="handleAIGenerate('dialogue')">
-                💬 生成对话
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-        
-        <el-button @click="showContextPanel = !showContextPanel">
-          <el-icon><InfoFilled /></el-icon>
-          侧边栏
-        </el-button>
-        
-        <el-button @click="showPreview = !showPreview">
+        <button 
+          class="tool-btn toggle" 
+          :class="{ active: showContextPanel }"
+          @click="showContextPanel = !showContextPanel"
+        >
+          <el-icon><Notebook /></el-icon>
+          <span>素材</span>
+        </button>
+        <button 
+          class="tool-btn toggle" 
+          :class="{ active: showPreview }"
+          @click="showPreview = !showPreview"
+        >
           <el-icon><View /></el-icon>
-          预览
-        </el-button>
+          <span>预览</span>
+        </button>
         
-        <el-button type="success" @click="handleSave">
-          <el-icon><Check /></el-icon>
-          保存
-        </el-button>
+        <div class="tool-divider"></div>
         
-        <el-dropdown>
-          <el-button>
-            操作
-            <el-icon><ArrowDown /></el-icon>
-          </el-button>
+        <el-dropdown trigger="click">
+          <button class="tool-btn">
+            <el-icon><MoreFilled /></el-icon>
+          </button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item @click="handleRecordProgress">
@@ -346,81 +376,114 @@ onMounted(loadData)
       </div>
     </div>
     
-    <!-- 主编辑区 -->
-    <div class="editor-main">
-      <!-- 左侧上下文面板 -->
-      <div class="context-panel" v-show="showContextPanel">
-        <el-card class="panel-card">
-          <template #header>
-            <span>👥 角色参考</span>
-          </template>
-          <div class="character-list">
-            <div v-for="char in characters" :key="char.id" class="char-item">
-              <el-avatar :size="28" :style="{ background: getRoleColor(char.role_type) }">
-                {{ char.name[0] }}
-              </el-avatar>
-              <div class="char-info">
-                <div class="char-name">{{ char.name }}</div>
-                <div class="char-identity">{{ char.identity }}</div>
+    <!-- 主内容区 -->
+    <div class="editor-body">
+      <!-- 左侧素材面板 -->
+      <aside class="sidebar" :class="{ open: showContextPanel }">
+        <div class="sidebar-header">
+          <h3>写作素材</h3>
+          <button class="btn-close" @click="showContextPanel = false">
+            <el-icon><Close /></el-icon>
+          </button>
+        </div>
+        
+        <div class="sidebar-content">
+          <!-- 角色卡片 -->
+          <div class="素材-section">
+            <div class="section-title">
+              <span class="icon">👥</span>
+              <span>角色参考</span>
+            </div>
+            <div class="character-cards">
+              <div v-for="char in characters" :key="char.id" class="character-card">
+                <div class="char-avatar" :style="{ background: `linear-gradient(135deg, ${getRoleColor(char.role_type)}, ${getRoleColor(char.role_type)}88)` }">
+                  {{ char.name[0] }}
+                </div>
+                <div class="char-info">
+                  <div class="char-name">{{ char.name }}</div>
+                  <div class="char-role">{{ char.identity || '未设置身份' }}</div>
+                </div>
               </div>
             </div>
           </div>
-        </el-card>
-        
-        <el-card class="panel-card">
-          <template #header>
-            <span>🔮 伏笔提醒</span>
-          </template>
-          <div class="foreshadowing-list">
-            <div v-for="f in foreshadowing" :key="f.id" class="fs-item">
-              <div class="fs-code">{{ f.code }}</div>
-              <div class="fs-desc">{{ f.description }}</div>
-              <el-tag size="small" :type="f.status === 'active' ? 'warning' : 'success'">
-                {{ getFSStatus(f.status) }}
-              </el-tag>
+          
+          <!-- 伏笔卡片 -->
+          <div class="section">
+            <div class="section-title">
+              <span class="icon">🔮</span>
+              <span>伏笔提醒</span>
+            </div>
+            <div class="foreshadowing-cards">
+              <div v-for="f in foreshadowing" :key="f.id" class="foreshadowing-card" :class="f.status">
+                <div class="fs-header">
+                  <span class="fs-code">{{ f.code }}</span>
+                  <span class="fs-status">{{ getFSStatus(f.status) }}</span>
+                </div>
+                <div class="fs-desc">{{ f.description }}</div>
+              </div>
             </div>
           </div>
-        </el-card>
-      </div>
-      
-      <!-- 编辑器 -->
-      <div class="editor-container" v-if="chapter">
-        <div v-if="!showPreview" class="editor-wrapper">
-          <el-input
-            v-model="chapter.content"
-            type="textarea"
-            :autosize="{ minRows: 30 }"
-            placeholder="开始写作..."
-            class="editor-textarea"
-          />
         </div>
-        
-        <!-- 预览 -->
-        <div v-else class="preview-wrapper">
-          <div class="preview-content">
-            <h1>第{{ chapter.chapter_number }}章 {{ chapter.title }}</h1>
-            <div class="preview-text" v-html="chapter.content?.replace(/\n/g, '<br>')"></div>
+      </aside>
+      
+      <!-- 编辑器主区域 -->
+      <main class="editor-main" v-if="chapter">
+        <!-- 编辑模式 -->
+        <div v-if="!showPreview" class="editor-wrapper">
+          <div class="editor-inner">
+            <textarea
+              v-model="chapter.content"
+              class="editor-textarea"
+              placeholder="开始写作...&#10;&#10;提示：使用 AI 生成按钮可以快速生成内容"
+              spellcheck="false"
+            ></textarea>
           </div>
         </div>
+        
+        <!-- 预览模式 -->
+        <div v-else class="preview-wrapper">
+          <article class="preview-content">
+            <h1 class="preview-title">第{{ chapter.chapter_number }}章 {{ chapter.title }}</h1>
+            <div class="preview-text" v-html="chapter.content?.replace(/\n/g, '<br>')"></div>
+          </article>
+        </div>
+      </main>
+    </div>
+    
+    <!-- 生成状态提示 -->
+    <div class="generating-overlay" v-if="generating">
+      <div class="generating-card">
+        <div class="loading-spinner"></div>
+        <div class="generating-text">AI 正在创作中...</div>
+        <div class="generating-hint">正在组装上下文并生成内容</div>
       </div>
     </div>
     
     <!-- Prompt预览对话框 -->
     <el-dialog
       v-model="showPromptPreview"
-      title="Prompt上下文预览"
-      width="80%"
-      top="5vh"
+      title="Prompt 上下文预览"
+      width="85%"
+      top="3vh"
+      class="prompt-dialog"
     >
       <div v-if="promptPreviewData" class="prompt-preview">
-        <el-alert type="info" :closable="false" style="margin-bottom: 20px;">
-          <template #title>
-            上下文统计：{{ promptPreviewData.metadata?.char_count }} 字符，约 {{ promptPreviewData.metadata?.token_estimate }} tokens
-            | 包含：{{ promptPreviewData.metadata?.included_sections?.join(', ') }}
-          </template>
-        </el-alert>
+        <div class="prompt-stats">
+          <div class="stat">
+            <span class="stat-num">{{ promptPreviewData.metadata?.char_count?.toLocaleString() }}</span>
+            <span class="stat-text">字符</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">~{{ promptPreviewData.metadata?.token_estimate?.toLocaleString() }}</span>
+            <span class="stat-text">Tokens</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num">{{ promptPreviewData.metadata?.included_sections?.length || 0 }}</span>
+            <span class="stat-text">模块</span>
+          </div>
+        </div>
         
-        <el-tabs>
+        <el-tabs class="prompt-tabs">
           <el-tab-pane label="System Prompt">
             <pre class="prompt-content">{{ promptPreviewData.system }}</pre>
           </el-tab-pane>
@@ -434,159 +497,657 @@ onMounted(loadData)
 </template>
 
 <style scoped lang="scss">
+// 变量
+$primary: #6366f1;
+$primary-light: #818cf8;
+$bg: #f8fafc;
+$surface: #ffffff;
+$border: #e2e8f0;
+$text: #1e293b;
+$text-secondary: #64748b;
+$text-muted: #94a3b8;
+$shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+$shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.1);
+$radius: 8px;
+$radius-lg: 12px;
+
 .editor-page {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: $bg;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  
+  &.is-fullscreen {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 9999;
+    
+    .editor-header,
+    .toolbar {
+      display: none;
+    }
+    
+    .editor-body {
+      height: 100vh;
+    }
+  }
 }
 
-.toolbar {
+// 顶部导航栏
+.editor-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 10px 20px;
-  border-bottom: 1px solid #ebeef5;
-  background: #fafafa;
+  justify-content: space-between;
+  padding: 0 20px;
+  height: 56px;
+  background: $surface;
+  border-bottom: 1px solid $border;
   
-  .toolbar-left {
+  .header-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 16px;
   }
   
+  .header-center {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    justify-content: center;
+  }
+  
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+}
+
+.btn-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 1px solid $border;
+  border-radius: $radius;
+  color: $text-secondary;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+  
+  &:hover {
+    background: $bg;
+    color: $text;
+    border-color: $text-muted;
+  }
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  
+  .project-name {
+    color: $text-secondary;
+  }
+  
+  .separator {
+    color: $text-muted;
+  }
+  
+  .chapter-name {
+    color: $text;
+    font-weight: 500;
+  }
+}
+
+.title-input {
+  width: 300px;
+  padding: 8px 12px;
+  font-size: 16px;
+  font-weight: 500;
+  color: $text;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: $radius;
+  text-align: center;
+  transition: all 0.2s;
+  
+  &:hover {
+    background: $bg;
+  }
+  
+  &:focus {
+    outline: none;
+    background: $surface;
+    border-color: $primary;
+    box-shadow: 0 0 0 3px rgba($primary, 0.1);
+  }
+  
+  &::placeholder {
+    color: $text-muted;
+  }
+}
+
+.status-badge {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 20px;
+  
+  &.draft {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  
+  &.completed {
+    background: #d1fae5;
+    color: #065f46;
+  }
+}
+
+.stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  
+  .stat-item {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+  
+  .stat-value {
+    font-weight: 600;
+    color: $text;
+  }
+  
+  .stat-label {
+    color: $text-muted;
+  }
+  
+  .stat-divider {
+    color: $border;
+  }
+}
+
+.btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  background: $primary;
+  color: white;
+  border: none;
+  border-radius: $radius;
+  cursor: pointer;
+  transition: all 0.2s;
+  
+  &:hover {
+    background: $primary-light;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba($primary, 0.4);
+  }
+}
+
+// 工具栏
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px;
+  background: $surface;
+  border-bottom: 1px solid $border;
+  
+  .toolbar-left,
   .toolbar-right {
     display: flex;
     align-items: center;
-    gap: 10px;
-  }
-  
-  .word-count {
-    color: #909399;
-    font-size: 14px;
+    gap: 8px;
   }
 }
 
-.editor-main {
+.tool-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-divider {
+  width: 1px;
+  height: 24px;
+  background: $border;
+  margin: 0 8px;
+}
+
+.tool-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid $border;
+  border-radius: $radius;
+  color: $text-secondary;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  
+  &:hover:not(:disabled) {
+    background: $bg;
+    color: $text;
+    border-color: $text-muted;
+  }
+  
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  
+  &.primary {
+    background: $primary;
+    color: white;
+    border-color: $primary;
+    
+    &:hover:not(:disabled) {
+      background: $primary-light;
+      border-color: $primary-light;
+      color: white;
+    }
+  }
+  
+  &.toggle {
+    &.active {
+      background: rgba($primary, 0.1);
+      color: $primary;
+      border-color: rgba($primary, 0.3);
+    }
+  }
+  
+  .arrow {
+    font-size: 12px;
+  }
+}
+
+.dropdown-icon {
+  margin-right: 8px;
+}
+
+// 主内容区
+.editor-body {
   flex: 1;
   display: flex;
   overflow: hidden;
 }
 
-.context-panel {
-  width: 280px;
-  border-right: 1px solid #ebeef5;
-  overflow-y: auto;
-  padding: 15px;
-  background: #f5f7fa;
+// 侧边栏
+.sidebar {
+  width: 0;
+  background: $surface;
+  border-right: 1px solid $border;
+  overflow: hidden;
+  transition: width 0.3s ease;
   
-  .panel-card {
-    margin-bottom: 15px;
+  &.open {
+    width: 300px;
+  }
+  
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid $border;
+    
+    h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: $text;
+    }
+    
+    .btn-close {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      background: transparent;
+      border: none;
+      border-radius: $radius;
+      color: $text-muted;
+      cursor: pointer;
+      
+      &:hover {
+        background: $bg;
+        color: $text;
+      }
+    }
+  }
+  
+  .sidebar-content {
+    height: calc(100% - 57px);
+    overflow-y: auto;
+    padding: 16px;
   }
 }
 
-.character-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.section {
+  margin-bottom: 24px;
+  
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: $text-secondary;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    
+    .icon {
+      font-size: 16px;
+    }
+  }
 }
 
-.char-item {
+.character-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.character-card {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding: 10px 12px;
+  background: $bg;
+  border-radius: $radius;
+  transition: all 0.2s;
+  
+  &:hover {
+    background: rgba($primary, 0.05);
+    transform: translateX(4px);
+  }
+  
+  .char-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-weight: 600;
+    font-size: 14px;
+  }
   
   .char-info {
     .char-name {
-      font-weight: 500;
       font-size: 14px;
+      font-weight: 500;
+      color: $text;
     }
     
-    .char-identity {
+    .char-role {
       font-size: 12px;
-      color: #909399;
+      color: $text-muted;
+      margin-top: 2px;
     }
   }
 }
 
-.foreshadowing-list {
+.foreshadowing-cards {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
-.fs-item {
-  padding: 10px;
-  background: #fff;
-  border-radius: 4px;
+.foreshadowing-card {
+  padding: 12px;
+  background: $bg;
+  border-radius: $radius;
+  border-left: 3px solid $primary;
+  
+  &.resolved {
+    border-left-color: #10b981;
+    opacity: 0.7;
+  }
+  
+  &.abandoned {
+    border-left-color: #ef4444;
+    opacity: 0.5;
+  }
+  
+  .fs-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
   
   .fs-code {
-    font-weight: bold;
-    color: #e6a23c;
-    margin-bottom: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: $primary;
+  }
+  
+  .fs-status {
+    font-size: 11px;
+    color: $text-muted;
   }
   
   .fs-desc {
     font-size: 13px;
-    color: #606266;
-    margin-bottom: 5px;
+    color: $text-secondary;
+    line-height: 1.5;
   }
 }
 
-.editor-container {
+// 编辑器主区域
+.editor-main {
   flex: 1;
-  overflow-y: auto;
-  padding: 30px;
+  overflow: hidden;
 }
 
 .editor-wrapper {
+  height: 100%;
+  overflow-y: auto;
+  padding: 40px;
+  background: $bg;
+}
+
+.editor-inner {
   max-width: 800px;
   margin: 0 auto;
+  background: $surface;
+  border-radius: $radius-lg;
+  box-shadow: $shadow;
+  padding: 40px;
+  min-height: calc(100vh - 200px);
+}
+
+.editor-textarea {
+  width: 100%;
+  min-height: 600px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 2;
+  color: $text;
+  background: transparent;
+  border: none;
+  resize: none;
+  font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', Georgia, serif;
   
-  :deep(.el-textarea__inner) {
-    font-size: 16px;
-    line-height: 1.8;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    
-    &:focus {
-      box-shadow: none;
-    }
+  &:focus {
+    outline: none;
+  }
+  
+  &::placeholder {
+    color: $text-muted;
+    font-style: italic;
   }
 }
 
+// 预览模式
 .preview-wrapper {
-  max-width: 800px;
-  margin: 0 auto;
+  height: 100%;
+  overflow-y: auto;
+  padding: 40px;
+  background: $bg;
 }
 
 .preview-content {
-  h1 {
-    text-align: center;
-    margin-bottom: 30px;
-    color: #303133;
+  max-width: 800px;
+  margin: 0 auto;
+  background: $surface;
+  border-radius: $radius-lg;
+  box-shadow: $shadow;
+  padding: 60px;
+  min-height: calc(100vh - 200px);
+}
+
+.preview-title {
+  text-align: center;
+  font-size: 28px;
+  font-weight: 700;
+  color: $text;
+  margin-bottom: 40px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid $border;
+}
+
+.preview-text {
+  font-size: 17px;
+  line-height: 2;
+  color: $text;
+  font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', Georgia, serif;
+}
+
+// 生成状态提示
+.generating-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(4px);
+}
+
+.generating-card {
+  background: $surface;
+  border-radius: $radius-lg;
+  padding: 40px 60px;
+  text-align: center;
+  box-shadow: $shadow-lg;
+  
+  .loading-spinner {
+    width: 48px;
+    height: 48px;
+    border: 3px solid $border;
+    border-top-color: $primary;
+    border-radius: 50%;
+    margin: 0 auto 20px;
+    animation: spin 1s linear infinite;
   }
   
-  .preview-text {
-    font-size: 16px;
-    line-height: 2;
-    color: #303133;
+  .generating-text {
+    font-size: 18px;
+    font-weight: 600;
+    color: $text;
+    margin-bottom: 8px;
+  }
+  
+  .generating-hint {
+    font-size: 14px;
+    color: $text-muted;
   }
 }
 
-.prompt-preview {
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// Prompt预览对话框
+.prompt-dialog {
+  .prompt-stats {
+    display: flex;
+    gap: 40px;
+    padding: 20px 0;
+    margin-bottom: 20px;
+    border-bottom: 1px solid $border;
+    
+    .stat {
+      display: flex;
+      flex-direction: column;
+      
+      .stat-num {
+        font-size: 24px;
+        font-weight: 700;
+        color: $primary;
+      }
+      
+      .stat-text {
+        font-size: 13px;
+        color: $text-muted;
+      }
+    }
+  }
+  
+  .prompt-tabs {
+    :deep(.el-tabs__header) {
+      margin-bottom: 16px;
+    }
+  }
+  
   .prompt-content {
-    background: #f5f7fa;
+    background: #1e293b;
+    color: #e2e8f0;
     padding: 20px;
-    border-radius: 4px;
-    font-family: 'Courier New', Courier, monospace;
+    border-radius: $radius;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
     font-size: 13px;
     line-height: 1.6;
     white-space: pre-wrap;
     word-wrap: break-word;
     max-height: 500px;
     overflow-y: auto;
+  }
+}
+
+// 下拉菜单样式优化
+:deep(.el-dropdown-menu) {
+  padding: 8px;
+  border-radius: $radius;
+  box-shadow: $shadow-lg;
+  
+  .el-dropdown-menu__item {
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-size: 14px;
+    
+    &:hover {
+      background: rgba($primary, 0.1);
+      color: $primary;
+    }
   }
 }
 </style>
