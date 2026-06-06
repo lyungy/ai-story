@@ -247,8 +247,8 @@ onMounted(loadData)
         
         <el-divider direction="vertical" />
         
-        <span class="chapter-info">
-          第{{ chapter?.chapter_number }}章
+        <span class="chapter-info" v-if="chapter">
+          第{{ chapter.chapter_number }}章
           <el-input 
             v-model="chapter.title" 
             placeholder="章节标题"
@@ -257,10 +257,11 @@ onMounted(loadData)
         </span>
         
         <el-tag 
-          :type="chapter?.status === 'completed' ? 'success' : 'info'"
+          v-if="chapter"
+          :type="chapter.status === 'completed' ? 'success' : 'info'"
           style="margin-left: 10px;"
         >
-          {{ chapter?.status === 'completed' ? '已完成' : '草稿' }}
+          {{ chapter.status === 'completed' ? '已完成' : '草稿' }}
         </el-tag>
       </div>
       
@@ -383,7 +384,7 @@ onMounted(loadData)
       </div>
       
       <!-- 编辑器 -->
-      <div class="editor-container">
+      <div class="editor-container" v-if="chapter">
         <div v-if="!showPreview" class="editor-wrapper">
           <el-input
             v-model="chapter.content"
@@ -397,8 +398,8 @@ onMounted(loadData)
         <!-- 预览 -->
         <div v-else class="preview-wrapper">
           <div class="preview-content">
-            <h1>第{{ chapter?.chapter_number }}章 {{ chapter?.title }}</h1>
-            <div class="preview-text" v-html="chapter?.content?.replace(/\n/g, '<br>')"></div>
+            <h1>第{{ chapter.chapter_number }}章 {{ chapter.title }}</h1>
+            <div class="preview-text" v-html="chapter.content?.replace(/\n/g, '<br>')"></div>
           </div>
         </div>
       </div>
