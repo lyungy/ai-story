@@ -44,7 +44,7 @@ const loadData = async () => {
 const openGenerate = () => {
   const nextChapter = chapters.value.length > 0 
     ? Math.max(...chapters.value.map(c => c.chapter_number)) + 1 
-    : 0
+    : 1
   
   generateForm.value = {
     chapter_number: nextChapter,
@@ -222,7 +222,7 @@ onMounted(loadData)
     >
       <el-form :model="generateForm" label-width="100px">
         <el-form-item label="章节号">
-          <el-input-number v-model="generateForm.chapter_number" :min="0" />
+          <el-input-number v-model="generateForm.chapter_number" :min="1" />
         </el-form-item>
         
         <el-form-item label="章节标题" required>
