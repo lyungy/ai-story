@@ -67,7 +67,7 @@ const loadPlotProgress = async () => {
   try {
     plotProgressList.value = await plotProgressApi.list(projectId)
   } catch (error) {
-    ElMessage.error('加载情节进展失败')
+    ElMessage.error(error?.message || '加载情节进展失败')
   }
 }
 
@@ -95,7 +95,7 @@ const handleSavePlot = async () => {
     showPlotDialog.value = false
     loadPlotProgress()
   } catch (error) {
-    ElMessage.error('创建失败')
+    ElMessage.error(error?.message || '创建失败')
   }
 }
 
@@ -107,7 +107,7 @@ const loadForeshadowing = async () => {
     if (forshadowFilter.value.plot_line) params.plot_line = forshadowFilter.value.plot_line
     foreshadowingList.value = await foreshadowingApi.list(projectId, params)
   } catch (error) {
-    ElMessage.error('加载伏笔失败')
+    ElMessage.error(error?.message || '加载伏笔失败')
   }
 }
 
@@ -136,7 +136,7 @@ const handleSaveForshadow = async () => {
     showForshadowDialog.value = false
     loadForeshadowing()
   } catch (error) {
-    ElMessage.error('创建失败')
+    ElMessage.error(error?.message || '创建失败')
   }
 }
 
@@ -147,7 +147,7 @@ const handleDeleteForshadow = async (item: Foreshadowing) => {
     ElMessage.success('已删除')
     loadForeshadowing()
   } catch (error) {
-    if (error !== 'cancel') ElMessage.error('删除失败')
+    if (error !== 'cancel') ElMessage.error(error?.message || '删除失败')
   }
 }
 
@@ -170,7 +170,7 @@ const loadVolumeSummaries = async () => {
   try {
     volumeSummaryList.value = await volumeSummaryApi.list(projectId)
   } catch (error) {
-    ElMessage.error('加载卷级摘要失败')
+    ElMessage.error(error?.message || '加载卷级摘要失败')
   }
 }
 
@@ -197,7 +197,7 @@ const handleSaveVolume = async () => {
     showVolumeDialog.value = false
     loadVolumeSummaries()
   } catch (error) {
-    ElMessage.error('创建失败')
+    ElMessage.error(error?.message || '创建失败')
   }
 }
 
@@ -208,7 +208,7 @@ const handleDeleteVolume = async (item: VolumeSummary) => {
     ElMessage.success('已删除')
     loadVolumeSummaries()
   } catch (error) {
-    if (error !== 'cancel') ElMessage.error('删除失败')
+    if (error !== 'cancel') ElMessage.error(error?.message || '删除失败')
   }
 }
 

@@ -119,7 +119,7 @@ const handleCreate = async () => {
     ElMessage.success('项目创建成功！')
     router.push(`/projects/${project.id}`)
   } catch (error) {
-    ElMessage.error('创建失败，请重试')
+    ElMessage.error(error?.message || '创建失败，请重试')
     console.error(error)
   }
 }

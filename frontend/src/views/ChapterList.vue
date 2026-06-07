@@ -11,17 +11,13 @@ const projectId = Number(route.params.id)
 const project = ref<any>(null)
 const chapters = ref<any[]>([])
 const loading = ref(false)
-const showGenerateDialog = ref(false)
-const generating = ref(false)
-const generatingChapter = ref('')
 
-// 生成设置
-const generateForm = ref({
-  chapter_number: 0,
-  title: '',
-  outline: '',
-  use_ai: true
-})
+
+// 选择模式
+const selectMode = ref(false)
+const selectedChapters = ref<number[]>([])
+
+
 
 // 加载数据
 const loadData = async () => {
@@ -34,69 +30,109 @@ const loadData = async () => {
     project.value = projectRes
     chapters.value = chaptersRes
   } catch (error) {
-    ElMessage.error('加载数据失败')
+    ElMessage.error(error?.message || '加载数据失败')
   } finally {
     loading.value = false
   }
 }
 
-// 打开生成对话框
-const openGenerate = () => {
-  const nextChapter = chapters.value.length > 0 
-    ? Math.max(...chapters.value.map(c => c.chapter_number)) + 1 
-    : 1
-  
-  generateForm.value = {
-    chapter_number: nextChapter,
-    title: '',
-    outline: '',
-    use_ai: true
-  }
-  showGenerateDialog.value = true
-}
-
-// 生成章节
-const handleGenerate = async () => {
-  if (!generateForm.value.title) {
-    ElMessage.warning('请输入章节标题')
-    return
-  }
-  
-  generating.value = true
-  generatingChapter.value = `正在生成第${generateForm.value.chapter_number}章...`
-  
-  try {
-    const result = await api.post(`/projects/${projectId}/chapters/generate`, generateForm.value)
-    ElMessage.success('章节生成成功')
-    showGenerateDialog.value = false
-    loadData()
-  } catch (error) {
-    ElMessage.error('生成失败')
-  } finally {
-    generating.value = false
-    generatingChapter.value = ''
-  }
+// 跳转到新建章节页面
+const handleQuickCreate = () => {
+  router.push(`/projects/${projectId}/chapters/new`)
 }
 
 // 编辑章节
 const editChapter = (chapter: any) => {
+  if (selectMode.value) {
+    toggleSelect(chapter.id)
+    return
+  }
   router.push(`/projects/${projectId}/chapters/${chapter.id}`)
 }
 
-// 删除章节
-const handleDelete = async (chapter: any) => {
+// 切换选择状态
+const toggleSelect = (chapterId: number) => {
+  const index = selectedChapters.value.indexOf(chapterId)
+  if (index > -1) {
+    selectedChapters.value.splice(index, 1)
+  } else {
+    selectedChapters.value.push(chapterId)
+  }
+}
+
+// 全选/取消全选
+const toggleSelectAll = () => {
+  if (selectedChapters.value.length === chapters.value.length) {
+    selectedChapters.value = []
+  } else {
+    selectedChapters.value = chapters.value.map(c => c.id)
+  }
+}
+
+// 切换选择模式
+const toggleSelectMode = () => {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) {
+    selectedChapters.value = []
+  }
+}
+
+// 删除单个章节
+const handleDelete = async (chapter: any, event?: Event) => {
+  if (event) {
+    event.stopPropagation()
+  }
+  
   try {
     await ElMessageBox.confirm(
-      `确定要删除第${chapter.chapter_number}章「${chapter.title}」吗？`,
-      '警告',
-      { type: 'warning' }
+      `确定要删除第${chapter.chapter_number}章「${chapter.title || '未命名章节'}」吗？`,
+      '删除确认',
+      { 
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消'
+      }
     )
     
     await api.delete(`/chapters/${chapter.id}`)
     ElMessage.success('删除成功')
     loadData()
   } catch (error) {
-    if (error !== 'cancel') ElMessage.error('删除失败')
+    if (error !== 'cancel') ElMessage.error(error?.message || '删除失败')
+  }
+}
+
+// 批量删除
+const handleBatchDelete = async () => {
+  if (selectedChapters.value.length === 0) {
+    ElMessage.warning('请先选择要删除的章节')
+    return
+  }
+  
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除选中的 ${selectedChapters.value.length} 个章节吗？此操作无法撤销。`,
+      '批量删除确认',
+      { 
+        type: 'error',
+        confirmButtonText: '确定删除',
+        cancelButtonText: '取消'
+      }
+    )
+    
+    loading.value = true
+    
+    // 调用批量删除接口
+    await api.post('/chapters/batch-delete', { ids: selectedChapters.value })
+    
+    ElMessage.success(`成功删除 ${selectedChapters.value.length} 个章节`)
+    selectedChapters.value = []
+    selectMode.value = false
+    loadData()
+  } catch (error) {
+    if (error !== 'cancel') ElMessage.error(error?.message || '批量删除失败')
+  } finally {
+    loading.value = false
   }
 }
 
@@ -113,6 +149,16 @@ const getStatusTag = (status: string) => {
 // 计算总字数
 const totalWords = computed(() => {
   return chapters.value.reduce((sum, ch) => sum + (ch.word_count || 0), 0)
+})
+
+// 是否全选
+const isAllSelected = computed(() => {
+  return chapters.value.length > 0 && selectedChapters.value.length === chapters.value.length
+})
+
+// 是否部分选中
+const isIndeterminate = computed(() => {
+  return selectedChapters.value.length > 0 && selectedChapters.value.length < chapters.value.length
 })
 
 onMounted(loadData)
@@ -142,9 +188,56 @@ onMounted(loadData)
           <el-icon><Back /></el-icon>
           返回项目
         </el-button>
-        <el-button type="primary" @click="openGenerate">
-          <el-icon><MagicStick /></el-icon>
-          AI生成章节
+        
+        <!-- 选择模式按钮 -->
+        <el-button 
+          :type="selectMode ? 'warning' : 'default'" 
+          @click="toggleSelectMode"
+          :disabled="chapters.length === 0"
+        >
+          <el-icon><Select /></el-icon>
+          {{ selectMode ? '取消选择' : '批量选择' }}
+        </el-button>
+        
+        <!-- 批量删除按钮 -->
+        <el-button 
+          v-if="selectMode && selectedChapters.length > 0"
+          type="danger" 
+          @click="handleBatchDelete"
+        >
+          <el-icon><Delete /></el-icon>
+          删除选中 ({{ selectedChapters.length }})
+        </el-button>
+        
+        <el-button type="primary" @click="handleQuickCreate">
+          <el-icon><Plus /></el-icon>
+          新建章节
+        </el-button>
+      </div>
+    </div>
+    
+    <!-- 选择模式提示栏 -->
+    <div v-if="selectMode" class="select-toolbar">
+      <div class="select-info">
+        <el-checkbox 
+          :model-value="isAllSelected"
+          :indeterminate="isIndeterminate"
+          @change="toggleSelectAll"
+        >
+          全选
+        </el-checkbox>
+        <span class="selected-count">
+          已选择 {{ selectedChapters.length }} / {{ chapters.length }} 章
+        </span>
+      </div>
+      <div class="select-actions">
+        <el-button 
+          type="danger" 
+          size="small"
+          :disabled="selectedChapters.length === 0"
+          @click="handleBatchDelete"
+        >
+          删除选中
         </el-button>
       </div>
     </div>
@@ -154,9 +247,9 @@ onMounted(loadData)
       <div class="empty-icon">📝</div>
       <h2>开始创作你的故事</h2>
       <p>使用AI生成第一章，或手动创建章节</p>
-      <el-button type="primary" size="large" @click="openGenerate">
-        <el-icon><MagicStick /></el-icon>
-        AI生成第一章
+      <el-button type="primary" size="large" @click="handleQuickCreate">
+        <el-icon><Plus /></el-icon>
+        创建第一章
       </el-button>
     </div>
     
@@ -167,8 +260,20 @@ onMounted(loadData)
           v-for="chapter in chapters"
           :key="chapter.id"
           class="chapter-card"
+          :class="{ 
+            selected: selectedChapters.includes(chapter.id),
+            'select-mode': selectMode 
+          }"
           @click="editChapter(chapter)"
         >
+          <!-- 选择框 -->
+          <div v-if="selectMode" class="card-checkbox" @click.stop="toggleSelect(chapter.id)">
+            <el-checkbox 
+              :model-value="selectedChapters.includes(chapter.id)"
+              @change="toggleSelect(chapter.id)"
+            />
+          </div>
+          
           <div class="chapter-header">
             <div class="chapter-number">第{{ chapter.chapter_number }}章</div>
             <el-tag :type="getStatusTag(chapter.status).type" size="small">
@@ -198,7 +303,7 @@ onMounted(loadData)
               <el-icon><Edit /></el-icon>
               编辑
             </el-button>
-            <el-button link type="danger" @click.stop="handleDelete(chapter)">
+            <el-button link type="danger" @click.stop="handleDelete(chapter, $event)">
               <el-icon><Delete /></el-icon>
               删除
             </el-button>
@@ -206,57 +311,18 @@ onMounted(loadData)
         </div>
         
         <!-- 添加新章节卡片 -->
-        <div class="chapter-card add-card" @click="openGenerate">
+        <div 
+          v-if="!selectMode" 
+          class="chapter-card add-card" 
+          @click="handleQuickCreate"
+        >
           <el-icon :size="48"><Plus /></el-icon>
           <span>添加新章节</span>
         </div>
       </div>
     </div>
     
-    <!-- 生成对话框 -->
-    <el-dialog
-      v-model="showGenerateDialog"
-      title="AI生成章节"
-      width="600px"
-      :close-on-click-modal="!generating"
-    >
-      <el-form :model="generateForm" label-width="100px">
-        <el-form-item label="章节号">
-          <el-input-number v-model="generateForm.chapter_number" :min="1" />
-        </el-form-item>
-        
-        <el-form-item label="章节标题" required>
-          <el-input v-model="generateForm.title" placeholder="输入章节标题" />
-        </el-form-item>
-        
-        <el-form-item label="章节大纲">
-          <el-input
-            v-model="generateForm.outline"
-            type="textarea"
-            :rows="4"
-            placeholder="描述本章的主要内容和情节发展..."
-          />
-        </el-form-item>
-        
-        <el-form-item label="使用AI">
-          <el-switch v-model="generateForm.use_ai" />
-          <span class="form-tip">AI会根据世界观和角色自动生成内容</span>
-        </el-form-item>
-      </el-form>
-      
-      <!-- 生成进度 -->
-      <div v-if="generating" class="generating-progress">
-        <el-icon class="is-loading"><Loading /></el-icon>
-        <span>{{ generatingChapter }}</span>
-      </div>
-      
-      <template #footer>
-        <el-button @click="showGenerateDialog = false" :disabled="generating">取消</el-button>
-        <el-button type="primary" @click="handleGenerate" :loading="generating">
-          {{ generating ? '生成中...' : '开始生成' }}
-        </el-button>
-      </template>
-    </el-dialog>
+
   </div>
 </template>
 
@@ -274,7 +340,7 @@ onMounted(loadData)
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 32px;
+  margin-bottom: 24px;
   
   .header-left {
     display: flex;
@@ -290,6 +356,35 @@ onMounted(loadData)
   .header-right {
     display: flex;
     gap: 12px;
+    align-items: center;
+  }
+}
+
+// 选择模式工具栏
+.select-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 20px;
+  background: #fef9c3;
+  border: 1px solid #fbbf24;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  
+  .select-info {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  
+  .selected-count {
+    font-size: 14px;
+    color: #92400e;
+  }
+  
+  .select-actions {
+    display: flex;
+    gap: 8px;
   }
 }
 
@@ -327,10 +422,27 @@ onMounted(loadData)
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
   cursor: pointer;
   transition: all 0.3s;
+  position: relative;
+  border: 2px solid transparent;
   
   &:hover {
     transform: translateY(-4px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  }
+  
+  &.select-mode {
+    &:hover {
+      border-color: #409eff;
+    }
+  }
+  
+  &.selected {
+    border-color: #409eff;
+    background: #ecf5ff;
+    
+    &:hover {
+      border-color: #337ecc;
+    }
   }
   
   &.add-card {
@@ -356,11 +468,19 @@ onMounted(loadData)
   }
 }
 
+.card-checkbox {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+}
+
 .chapter-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
+  padding-left: 32px;
   
   .chapter-number {
     font-size: 14px;
@@ -406,20 +526,5 @@ onMounted(loadData)
   padding-top: 12px;
 }
 
-.generating-progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 16px;
-  background: #ecf5ff;
-  border-radius: 8px;
-  margin-top: 16px;
-  color: #409eff;
-}
 
-.form-tip {
-  margin-left: 12px;
-  font-size: 12px;
-  color: #909399;
-}
 </style>

@@ -66,7 +66,7 @@ const handleExport = async () => {
     
     ElMessage.success('导出成功')
   } catch (error) {
-    ElMessage.error('导出失败')
+    ElMessage.error(error?.message || '导出失败')
   } finally {
     exporting.value = false
   }

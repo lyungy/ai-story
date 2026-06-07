@@ -13,6 +13,8 @@ from app.core.config import config
 from app.core.database import init_db
 from app.core.logger import logger
 from app.api.router import api_router
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 
 app = FastAPI(
     title="小说写作系统",
@@ -61,6 +63,31 @@ async def startup_event():
 async def shutdown_event():
     """关闭事件"""
     logger.info("👋 小说写作系统关闭")
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc):
+    """全局异常处理 - 捕获所有未处理异常，返回标准JSON"""
+    logger.error(f"❌ 未处理异常: {request.method} {request.url.path} - {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"服务器内部错误: {str(exc)}"}
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+    """请求参数校验异常"""
+    errors = []
+    for error in exc.errors():
+        loc = ".".join(str(l) for l in error["loc"])
+        errors.append(f"{loc}: {error['msg']}")
+    detail = "; ".join(errors)
+    logger.warning(f"⚠️ 参数校验失败: {request.method} {request.url.path} - {detail}")
+    return JSONResponse(
+        status_code=422,
+        content={"detail": f"参数校验失败: {detail}"}
+    )
 
 
 @app.get("/")

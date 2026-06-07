@@ -28,7 +28,7 @@ const loadProjects = async () => {
   try {
     projects.value = await api.get('/projects')
   } catch (error) {
-    ElMessage.error('加载项目失败')
+    ElMessage.error(error?.message || '加载项目失败')
   } finally {
     loading.value = false
   }
@@ -49,7 +49,7 @@ const handleQuickCreate = async () => {
     // 跳转到新项目
     router.push(`/projects/${result.project_id}`)
   } catch (error) {
-    ElMessage.error('创建失败')
+    ElMessage.error(error?.message || '创建失败')
   }
 }
 
@@ -67,7 +67,7 @@ const handleDelete = async (project: any) => {
     loadProjects()
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error('删除失败')
+      ElMessage.error(error?.message || '删除失败')
     }
   }
 }

@@ -21,8 +21,14 @@ api.interceptors.response.use(
     return response.data
   },
   (error) => {
-    console.error('API Error:', error)
-    return Promise.reject(error)
+    // 提取后端返回的错误信息
+    const message = error.response?.data?.detail
+      || error.response?.data?.message
+      || error.message
+      || '请求失败'
+    console.error('API Error:', message, error)
+    // 将错误信息包装后抛出，方便前端展示
+    return Promise.reject({ message, status: error.response?.status, raw: error })
   }
 )
 

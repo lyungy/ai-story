@@ -1,7 +1,7 @@
 """章节API"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, delete
 
 from app.core.database import get_db
 from app.models import Chapter, Project
@@ -112,3 +112,29 @@ async def delete_chapter(chapter_id: int, db: AsyncSession = Depends(get_db)):
     await db.commit()
     logger.info(f"🗑️ 删除章节: 第{chapter.chapter_number}章")
     return {"success": True, "message": "章节已删除"}
+
+
+@router.post("/chapters/batch-delete")
+async def batch_delete_chapters(
+    data: dict,
+    db: AsyncSession = Depends(get_db)
+):
+    """批量删除章节"""
+    ids = data.get("ids", [])
+    if not ids:
+        raise HTTPException(status_code=400, detail="请选择要删除的章节")
+    
+    # 查询要删除的章节
+    result = await db.execute(select(Chapter).where(Chapter.id.in_(ids)))
+    chapters = result.scalars().all()
+    
+    if not chapters:
+        raise HTTPException(status_code=404, detail="未找到要删除的章节")
+    
+    count = len(chapters)
+    for chapter in chapters:
+        await db.delete(chapter)
+    
+    await db.commit()
+    logger.info(f"🗑️ 批量删除 {count} 个章节")
+    return {"success": True, "message": f"已删除 {count} 个章节", "deleted": count}

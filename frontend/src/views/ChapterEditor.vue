@@ -8,6 +8,7 @@ const route = useRoute()
 const router = useRouter()
 const projectId = route.params.projectId
 const chapterId = route.params.chapterId
+const isCreateMode = computed(() => !chapterId || chapterId === 'new')
 
 const project = ref(null)
 const chapter = ref(null)
@@ -21,26 +22,51 @@ const showContextPanel = ref(false)
 const showPromptPreview = ref(false)
 const promptPreviewData = ref(null)
 const isFullscreen = ref(false)
+const saving = ref(false)
 
 // 加载数据
 const loadData = async () => {
   loading.value = true
   try {
-    const [projectData, chapterData, charactersData, foreshadowingData, templatesData] = await Promise.all([
-      api.get(`/projects/${projectId}`),
-      api.get(`/chapters/${chapterId}`),
-      api.get(`/projects/${projectId}/characters`),
-      api.get(`/projects/${projectId}/foreshadowing`),
-      api.get('/templates', { params: { category: 'prompt' } })
-    ])
-    
-    project.value = projectData
-    chapter.value = chapterData
-    characters.value = charactersData
-    foreshadowing.value = foreshadowingData
-    templates.value = templatesData
+    if (isCreateMode.value) {
+      // 新建模式：只加载项目信息，初始化空章节
+      const [projectData, charactersData, foreshadowingData] = await Promise.all([
+        api.get(`/projects/${projectId}`),
+        api.get(`/projects/${projectId}/characters`),
+        api.get(`/projects/${projectId}/foreshadowing`)
+      ])
+      project.value = projectData
+      characters.value = charactersData
+      foreshadowing.value = foreshadowingData
+      templates.value = []
+      // 获取已有章节数，自动计算下一章号
+      const chapters = await api.get(`/projects/${projectId}/chapters`)
+      const nextNum = chapters.length > 0 ? Math.max(...chapters.map(c => c.chapter_number)) + 1 : 1
+      chapter.value = {
+        chapter_number: nextNum,
+        volume_number: 1,
+        title: '',
+        content: '',
+        status: 'draft'
+      }
+    } else {
+      // 编辑模式：加载全部数据
+      const [projectData, chapterData, charactersData, foreshadowingData, templatesData] = await Promise.all([
+        api.get(`/projects/${projectId}`),
+        api.get(`/chapters/${chapterId}`),
+        api.get(`/projects/${projectId}/characters`),
+        api.get(`/projects/${projectId}/foreshadowing`),
+        api.get('/templates', { params: { category: 'prompt' } })
+      ])
+      
+      project.value = projectData
+      chapter.value = chapterData
+      characters.value = charactersData
+      foreshadowing.value = foreshadowingData
+      templates.value = templatesData
+    }
   } catch (error) {
-    ElMessage.error('加载数据失败')
+    ElMessage.error(error?.message || '加载数据失败')
     console.error(error)
   } finally {
     loading.value = false
@@ -49,14 +75,34 @@ const loadData = async () => {
 
 // 保存章节
 const handleSave = async () => {
+  if (!chapter.value.title?.trim()) {
+    ElMessage.warning('请输入章节标题')
+    return
+  }
+  saving.value = true
   try {
-    await api.put(`/chapters/${chapterId}`, {
-      title: chapter.value.title,
-      content: chapter.value.content
-    })
-    ElMessage.success('保存成功')
+    if (isCreateMode.value) {
+      // 新建模式：创建后跳转到编辑页
+      const result = await api.post(`/projects/${projectId}/chapters`, {
+        chapter_number: chapter.value.chapter_number,
+        volume_number: chapter.value.volume_number,
+        title: chapter.value.title,
+        content: chapter.value.content || ''
+      })
+      ElMessage.success('章节创建成功')
+      router.replace(`/projects/${projectId}/chapters/${result.id}`)
+    } else {
+      // 编辑模式：更新
+      await api.put(`/chapters/${chapterId}`, {
+        title: chapter.value.title,
+        content: chapter.value.content
+      })
+      ElMessage.success('保存成功')
+    }
   } catch (error) {
-    ElMessage.error('保存失败')
+    ElMessage.error(error?.message || '保存失败')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -106,7 +152,7 @@ const handleAIGenerate = async (type = 'generate') => {
     }
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error('生成失败: ' + (error.message || error))
+      ElMessage.error(error?.message || '生成失败')
     }
   } finally {
     generating.value = false
@@ -131,7 +177,7 @@ const handlePreviewPrompt = async () => {
       showPromptPreview.value = true
     }
   } catch (error) {
-    ElMessage.error('预览失败')
+    ElMessage.error(error?.message || '预览失败')
   } finally {
     generating.value = false
   }
@@ -167,7 +213,7 @@ const handleSimpleGenerate = async () => {
     }
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error('生成失败')
+      ElMessage.error(error?.message || '生成失败')
     }
   } finally {
     generating.value = false
@@ -183,7 +229,7 @@ const handleMarkComplete = async () => {
     chapter.value.status = 'completed'
     ElMessage.success('已标记为完成')
   } catch (error) {
-    ElMessage.error('操作失败')
+    ElMessage.error(error?.message || '操作失败')
   }
 }
 
@@ -210,7 +256,7 @@ const handleRecordProgress = async () => {
     ElMessage.success('情节进展已记录')
   } catch (error) {
     if (error !== 'cancel') {
-      ElMessage.error('记录失败')
+      ElMessage.error(error?.message || '记录失败')
     }
   }
 }
@@ -251,7 +297,7 @@ onMounted(loadData)
     <!-- 顶部导航栏 -->
     <header class="editor-header">
       <div class="header-left">
-        <button class="btn-back" @click="router.push(`/projects/${projectId}`)">
+        <button class="btn-back" @click="router.push(`/projects/${projectId}/chapters`)">
           <el-icon><ArrowLeft /></el-icon>
           <span>返回</span>
         </button>
@@ -259,7 +305,9 @@ onMounted(loadData)
         <div class="breadcrumb">
           <span class="project-name">{{ project?.name }}</span>
           <span class="separator">/</span>
-          <span class="chapter-name" v-if="chapter">第{{ chapter.chapter_number }}章</span>
+          <span class="chapter-name" v-if="chapter">
+            {{ isCreateMode ? '新建章节' : `第${chapter.chapter_number}章` }}
+          </span>
         </div>
       </div>
       
@@ -267,11 +315,12 @@ onMounted(loadData)
         <input 
           v-model="chapter.title" 
           class="title-input"
-          placeholder="输入章节标题..."
+          :placeholder="isCreateMode ? '输入章节标题（必填）...' : '输入章节标题...'"
         />
-        <span class="status-badge" :class="chapter.status">
+        <span v-if="!isCreateMode" class="status-badge" :class="chapter.status">
           {{ chapter.status === 'completed' ? '已完成' : '草稿' }}
         </span>
+        <span v-else class="status-badge draft">新建</span>
       </div>
       
       <div class="header-right">
@@ -287,7 +336,7 @@ onMounted(loadData)
           </span>
         </div>
         
-        <button class="btn-icon" @click="handleSave" title="保存">
+        <button class="btn-icon" @click="handleSave" :disabled="saving" title="保存">
           <el-icon><Check /></el-icon>
         </button>
       </div>
@@ -296,42 +345,48 @@ onMounted(loadData)
     <!-- 工具栏 -->
     <div class="toolbar">
       <div class="toolbar-left">
-        <div class="tool-group">
-          <button class="tool-btn primary" @click="handleAIGenerate('generate')" :disabled="generating">
-            <el-icon><MagicStick /></el-icon>
-            <span>AI 生成</span>
-          </button>
-          <button class="tool-btn" @click="handleAIGenerate('continue')" :disabled="generating">
-            <el-icon><Right /></el-icon>
-            <span>续写</span>
-          </button>
-        </div>
-        
-        <div class="tool-divider"></div>
-        
-        <div class="tool-group">
-          <el-dropdown trigger="click">
-            <button class="tool-btn">
-              <span>更多</span>
-              <el-icon class="arrow"><ArrowDown /></el-icon>
+        <template v-if="!isCreateMode">
+          <div class="tool-group">
+            <button class="tool-btn primary" @click="handleAIGenerate('generate')" :disabled="generating">
+              <el-icon><MagicStick /></el-icon>
+              <span>AI 生成</span>
             </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="handlePreviewPrompt">
-                  <span class="dropdown-icon">🔍</span> 预览Prompt上下文
-                </el-dropdown-item>
-                <el-dropdown-item @click="handleSimpleGenerate">
-                  <span class="dropdown-icon">⚡</span> 简单模式生成
-                </el-dropdown-item>
-                <el-dropdown-item divided @click="handleAIGenerate('rewrite')">
-                  <span class="dropdown-icon">✏️</span> 重写段落
-                </el-dropdown-item>
-                <el-dropdown-item @click="handleAIGenerate('dialogue')">
-                  <span class="dropdown-icon">💬</span> 生成对话
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+            <button class="tool-btn" @click="handleAIGenerate('continue')" :disabled="generating">
+              <el-icon><Right /></el-icon>
+              <span>续写</span>
+            </button>
+          </div>
+          
+          <div class="tool-divider"></div>
+          
+          <div class="tool-group">
+            <el-dropdown trigger="click">
+              <button class="tool-btn">
+                <span>更多</span>
+                <el-icon class="arrow"><ArrowDown /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item @click="handlePreviewPrompt">
+                    <span class="dropdown-icon">🔍</span> 预览Prompt上下文
+                  </el-dropdown-item>
+                  <el-dropdown-item @click="handleSimpleGenerate">
+                    <span class="dropdown-icon">⚡</span> 简单模式生成
+                  </el-dropdown-item>
+                  <el-dropdown-item divided @click="handleAIGenerate('rewrite')">
+                    <span class="dropdown-icon">✏️</span> 重写段落
+                  </el-dropdown-item>
+                  <el-dropdown-item @click="handleAIGenerate('dialogue')">
+                    <span class="dropdown-icon">💬</span> 生成对话
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </template>
+        <div v-else class="create-hint">
+          <el-icon><InfoFilled /></el-icon>
+          <span>输入标题和内容后，点击右上角保存按钮创建章节</span>
         </div>
       </div>
       
@@ -780,6 +835,18 @@ $radius-lg: 12px;
 
 .dropdown-icon {
   margin-right: 8px;
+}
+
+.create-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: $text-muted;
+  background: $bg;
+  border-radius: $radius;
+  border: 1px dashed $border;
 }
 
 // 主内容区

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api/client'
@@ -43,7 +43,7 @@ const loadData = async () => {
     project.value = projectRes
     worldItems.value = itemsRes
   } catch (error) {
-    ElMessage.error('加载数据失败')
+    ElMessage.error(error?.message || '加载数据失败')
   } finally {
     loading.value = false
   }
@@ -86,7 +86,7 @@ const handleSave = async () => {
     showEditor.value = false
     loadData()
   } catch (error) {
-    ElMessage.error('保存失败')
+    ElMessage.error(error?.message || '保存失败')
   }
 }
 
@@ -98,7 +98,7 @@ const handleDelete = async (item: any) => {
     ElMessage.success('删除成功')
     loadData()
   } catch (error) {
-    if (error !== 'cancel') ElMessage.error('删除失败')
+    if (error !== 'cancel') ElMessage.error(error?.message || '删除失败')
   }
 }
 

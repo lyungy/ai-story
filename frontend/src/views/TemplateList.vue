@@ -52,7 +52,7 @@ const loadTemplates = async () => {
     const params = selectedCategory.value ? { category: selectedCategory.value } : {}
     templates.value = await api.get('/templates', { params })
   } catch (error) {
-    ElMessage.error('加载模板失败')
+    ElMessage.error(error?.message || '加载模板失败')
   } finally {
     loading.value = false
   }
@@ -114,7 +114,7 @@ const handleSave = async () => {
     showEditor.value = false
     loadTemplates()
   } catch (error) {
-    ElMessage.error('保存失败')
+    ElMessage.error(error?.message || '保存失败')
   }
 }
 
@@ -131,7 +131,7 @@ const handleDelete = async (template: Template) => {
     ElMessage.success('删除成功')
     loadTemplates()
   } catch (error) {
-    if (error !== 'cancel') ElMessage.error('删除失败')
+    if (error !== 'cancel') ElMessage.error(error?.message || '删除失败')
   }
 }
 
@@ -154,7 +154,7 @@ const handleCopy = async (template: Template) => {
     ElMessage.success('模板复制成功')
     loadTemplates()
   } catch (error) {
-    ElMessage.error('复制失败')
+    ElMessage.error(error?.message || '复制失败')
   }
 }
 

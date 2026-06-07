@@ -34,6 +34,12 @@ const router = createRouter({
       meta: { title: '章节管理' }
     },
     {
+      path: '/projects/:projectId/chapters/new',
+      name: 'ChapterCreate',
+      component: () => import('@/views/ChapterEditor.vue'),
+      meta: { title: '新建章节' }
+    },
+    {
       path: '/projects/:projectId/chapters/:chapterId',
       name: 'ChapterEditor',
       component: () => import('@/views/ChapterEditor.vue'),

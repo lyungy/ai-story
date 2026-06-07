@@ -22,6 +22,7 @@ export const chapterApi = {
   create: (projectId: number, data: any) => api.post(`/projects/${projectId}/chapters`, data),
   update: (chapterId: number, data: any) => api.put(`/chapters/${chapterId}`, data),
   delete: (chapterId: number) => api.delete(`/chapters/${chapterId}`),
+  batchDelete: (ids: number[]) => api.post('/chapters/batch-delete', { ids }),
 }
 
 // 角色API

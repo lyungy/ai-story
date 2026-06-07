@@ -17,7 +17,7 @@ const loadWorkflow = async () => {
   try {
     workflow.value = await api.get(`/projects/${projectId}/workflow`)
   } catch (error) {
-    ElMessage.error('加载工作流失败')
+    ElMessage.error(error?.message || '加载工作流失败')
   } finally {
     loading.value = false
   }

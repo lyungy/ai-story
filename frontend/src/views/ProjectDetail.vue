@@ -22,7 +22,7 @@ const loadProject = async () => {
     // 获取下一步建议
     nextAction.value = await api.get(`/projects/${projectId}/workflow/next-action`)
   } catch (error) {
-    ElMessage.error('加载项目失败')
+    ElMessage.error(error?.message || '加载项目失败')
     router.push('/projects')
   } finally {
     loading.value = false

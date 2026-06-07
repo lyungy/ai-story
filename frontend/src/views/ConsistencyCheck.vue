@@ -58,7 +58,7 @@ const handleCheck = async () => {
       ElMessage.success('检查完成')
     }
   } catch (error) {
-    ElMessage.error('检查失败')
+    ElMessage.error(error?.message || '检查失败')
   } finally {
     checking.value = false
   }

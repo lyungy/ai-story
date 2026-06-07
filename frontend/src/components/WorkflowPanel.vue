@@ -91,7 +91,7 @@ const handleQuickStart = async () => {
     // 跳转到新项目
     router.push(`/projects/${result.project_id}`)
   } catch (error) {
-    ElMessage.error('创建失败')
+    ElMessage.error(error?.message || '创建失败')
   }
 }
 
