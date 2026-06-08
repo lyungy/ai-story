@@ -148,7 +148,7 @@ const handleStreamComplete = (content: string) => {
       }
       worldLoading.value = false
     } else if (pendingStreamType.startsWith('character')) {
-      const target = pendingStreamType === 'character_main' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
+      const target = pendingStreamType === 'character_protagonist' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
       target.name = data.name || target.name
       target.role_type = data.role_type || target.role_type
       target.age = data.age || target.age
@@ -174,7 +174,7 @@ const handleStreamComplete = (content: string) => {
       worldLoading.value = false
       ElMessage.warning('AI 返回格式异常，已填入原始内容')
     } else if (pendingStreamType.startsWith('character')) {
-      const target = pendingStreamType === 'character_main' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
+      const target = pendingStreamType === 'character_protagonist' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
       target.profile = content
       characterLoading.value = false
       ElMessage.warning('AI 返回格式异常，已填入原文')
@@ -443,7 +443,7 @@ const summaryText = computed(() => {
               <div class="char-panel">
                 <div class="char-toolbar">
                   <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
-                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_main'" @click="generateCharacter('main')" round>
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_protagonist'" @click="generateCharacter('main')" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
@@ -457,7 +457,7 @@ const summaryText = computed(() => {
                     <el-input v-model="protagonistDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点、口头禅..." />
                   </el-form-item>
                 </el-form>
-                <div v-if="characterLoading && pendingStreamType === 'character_main'" class="ai-loading-bar">
+                <div v-if="characterLoading && pendingStreamType === 'character_protagonist'" class="ai-loading-bar">
                   <el-icon class="is-loading"><Loading /></el-icon><span>AI 生成中...</span>
                 </div>
               </div>
