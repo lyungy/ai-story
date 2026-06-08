@@ -255,26 +255,28 @@ const handleStreamComplete = (content: string) => {
     const data = JSON.parse(jsonStr)
 
     if (pendingStreamType === 'volume_summary') {
-      volumeForm.value.title = data.title || volumeForm.value.title
-      volumeForm.value.summary = data.summary || volumeForm.value.summary
+      volumeForm.value.title = String(data.title || volumeForm.value.title)
+      volumeForm.value.summary = typeof data.summary === 'object' ? JSON.stringify(data.summary) : String(data.summary || volumeForm.value.summary)
       ElMessage.success('AI已生成卷级摘要，请审核后保存')
       showVolumeDialog.value = true
     } else if (pendingStreamType === 'plot_progress') {
-      plotForm.value.core_event = data.core_event || plotForm.value.core_event
-      plotForm.value.plot_status = data.plot_status || plotForm.value.plot_status
-      plotForm.value.character_changes = data.character_changes || plotForm.value.character_changes
-      plotForm.value.foreshadowing_ops = data.foreshadowing_ops || plotForm.value.foreshadowing_ops
-      plotForm.value.mood = data.mood || plotForm.value.mood
+      plotForm.value.core_event = String(data.core_event || plotForm.value.core_event)
+      plotForm.value.plot_status = typeof data.plot_status === 'object' ? JSON.stringify(data.plot_status) : String(data.plot_status || plotForm.value.plot_status)
+      plotForm.value.character_changes = typeof data.character_changes === 'object' ? JSON.stringify(data.character_changes) : String(data.character_changes || plotForm.value.character_changes)
+      plotForm.value.foreshadowing_ops = typeof data.foreshadowing_ops === 'object' ? JSON.stringify(data.foreshadowing_ops) : String(data.foreshadowing_ops || plotForm.value.foreshadowing_ops)
+      plotForm.value.mood = String(data.mood || plotForm.value.mood)
       ElMessage.success('AI已生成情节进展，请审核后保存')
       showPlotDialog.value = true
     } else {
-      forshadowForm.value.code = data.code || forshadowForm.value.code
-      forshadowForm.value.description = data.description || forshadowForm.value.description
-      forshadowForm.value.foreshadowing_type = data.foreshadowing_type || forshadowForm.value.foreshadowing_type
-      forshadowForm.value.plot_line = data.plot_line || forshadowForm.value.plot_line
-      forshadowForm.value.expected_recycle = data.expected_recycle || forshadowForm.value.expected_recycle
-      forshadowForm.value.related_characters = data.related_characters || forshadowForm.value.related_characters
-      forshadowForm.value.notes = data.notes || forshadowForm.value.notes
+      forshadowForm.value.code = String(data.code || forshadowForm.value.code)
+      forshadowForm.value.description = String(data.description || forshadowForm.value.description)
+      forshadowForm.value.foreshadowing_type = String(data.foreshadowing_type || forshadowForm.value.foreshadowing_type)
+      forshadowForm.value.plot_line = String(data.plot_line || forshadowForm.value.plot_line)
+      forshadowForm.value.expected_recycle = String(data.expected_recycle || forshadowForm.value.expected_recycle)
+      // related_characters 可能是数组，统一转字符串
+      const rc = data.related_characters
+      forshadowForm.value.related_characters = Array.isArray(rc) ? rc.join('、') : String(rc || forshadowForm.value.related_characters)
+      forshadowForm.value.notes = String(data.notes || forshadowForm.value.notes)
       ElMessage.success('AI已生成伏笔，可手动调整后保存')
     }
   } catch {
