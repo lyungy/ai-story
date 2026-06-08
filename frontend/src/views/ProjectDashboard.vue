@@ -172,7 +172,7 @@ onMounted(loadData)
     </div>
     
     <!-- 统计卡片 -->
-    <div class="stats-cards">
+    <div class="stats-cards" @click="router.push(`/projects/${projectId}/stats`)" style="cursor: pointer">
       <el-card class="stat-card">
         <div class="stat-icon">📝</div>
         <div class="stat-info">

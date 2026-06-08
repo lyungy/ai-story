@@ -103,6 +103,15 @@ const router = createRouter({
       }
     },
     {
+      path: '/projects/:id/stats',
+      name: 'WritingStats',
+      component: () => import('@/views/WritingStats.vue'),
+      meta: {
+        title: '写作统计',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '写作统计' }]
+      }
+    },
+    {
       path: '/projects/:id/export',
       name: 'ExportProject',
       component: () => import('@/views/ExportProject.vue'),

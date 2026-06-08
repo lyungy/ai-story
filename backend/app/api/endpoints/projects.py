@@ -1,7 +1,8 @@
 """项目API"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, cast, Date
+from datetime import datetime, timedelta
 
 from app.core.database import get_db
 from app.models import Project, Chapter
@@ -99,3 +100,65 @@ async def delete_project(project_id: int, db: AsyncSession = Depends(get_db)):
     await db.commit()
     logger.info(f"🗑️ 删除项目: {project.name}")
     return {"success": True, "message": "项目已删除"}
+
+
+@router.get("/projects/{project_id}/writing-stats")
+async def get_writing_stats(project_id: int, db: AsyncSession = Depends(get_db)):
+    """获取写作统计"""
+    result = await db.execute(select(Project).where(Project.id == project_id))
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="项目不存在")
+
+    # 所有章节
+    ch_result = await db.execute(
+        select(Chapter).where(Chapter.project_id == project_id).order_by(Chapter.chapter_number)
+    )
+    chapters = ch_result.scalars().all()
+
+    total_words = sum(ch.word_count or 0 for ch in chapters)
+    total_chapters = len(chapters)
+    completed_chapters = sum(1 for ch in chapters if ch.status == 'completed')
+    avg_words = total_words // total_chapters if total_chapters else 0
+
+    # 每日字数统计（基于 updated_at）
+    today = datetime.utcnow().date()
+    daily_stats = []
+    for i in range(29, -1, -1):
+        d = today - timedelta(days=i)
+        day_words = sum(
+            ch.word_count or 0 for ch in chapters
+            if ch.updated_at and ch.updated_at.date() == d
+        )
+        if day_words > 0 or i < 7:  # 最近7天即使为0也展示
+            daily_stats.append({
+                'date': d.isoformat(),
+                'words_added': day_words,
+            })
+
+    today_words = sum(ch.word_count or 0 for ch in chapters if ch.updated_at and ch.updated_at.date() == today)
+    week_ago = today - timedelta(days=7)
+    week_words = sum(ch.word_count or 0 for ch in chapters if ch.updated_at and ch.updated_at.date() >= week_ago)
+
+    # 连续写作天数
+    streak = 0
+    for i in range(365):
+        d = today - timedelta(days=i)
+        has_update = any(ch.updated_at and ch.updated_at.date() == d for ch in chapters)
+        if has_update:
+            streak += 1
+        elif i > 0:  # 今天还没写不算断
+            break
+
+    return {
+        'total_words': total_words,
+        'total_chapters': total_chapters,
+        'completed_chapters': completed_chapters,
+        'today_words': today_words,
+        'week_words': week_words,
+        'writing_streak': streak,
+        'avg_words_per_chapter': avg_words,
+        'daily_stats': daily_stats,
+        'target_word_count': project.target_word_count,
+        'completion_rate': round(total_words / project.target_word_count * 100, 1) if project.target_word_count else 0,
+    }
