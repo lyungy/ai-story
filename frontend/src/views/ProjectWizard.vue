@@ -49,9 +49,10 @@ interface CharacterDraft {
   identity: string
   profile: string
 }
-const protagonist = ref<CharacterDraft | null>(null)
-const heroine = ref<CharacterDraft | null>(null)
-const villain = ref<CharacterDraft | null>(null)
+const makeDraft = (role: string): CharacterDraft => ({ name: '', role_type: role, age: '', identity: '', profile: '' })
+const protagonistDraft = reactive<CharacterDraft>(makeDraft('main'))
+const heroineDraft = reactive<CharacterDraft>(makeDraft('main'))
+const villainDraft = reactive<CharacterDraft>(makeDraft('main'))
 const characterLoading = ref(false)
 const characterHint = ref('')
 const activeCharacterTab = ref('protagonist')
@@ -73,25 +74,11 @@ const steps = [
 
 // ==================== Step 导航 ====================
 const nextStep = () => {
-  if (currentStep.value === 0) {
-    // 从基础信息进入世界观，自动触发 AI 生成
-    if (!form.name) {
-      ElMessage.warning('请填写小说名称')
-      return
-    }
-    currentStep.value = 1
-    if (worldItems.value.length === 0) {
-      generateWorld()
-    }
-  } else if (currentStep.value === 1) {
-    // 从世界观进入角色，自动触发 AI 生成主角
-    currentStep.value = 2
-    if (!protagonist.value) {
-      generateCharacter('main')
-    }
-  } else if (currentStep.value < 3) {
-    currentStep.value++
+  if (currentStep.value === 0 && !form.name) {
+    ElMessage.warning('请填写小说名称')
+    return
   }
+  if (currentStep.value < 3) currentStep.value++
 }
 
 const prevStep = () => {
@@ -129,11 +116,7 @@ const generateWorld = () => {
 // ==================== AI 生成角色 ====================
 const generateCharacter = (roleType: 'main' | 'supporting') => {
   characterLoading.value = true
-  if (roleType === 'main') protagonist.value = null
-  else if (activeCharacterTab.value === 'heroine') heroine.value = null
-  else if (activeCharacterTab.value === 'villain') villain.value = null
-
-  pendingStreamType = `character_${roleType === 'main' ? 'main' : activeCharacterTab.value}`
+  pendingStreamType = `character_${activeCharacterTab.value}`
   showStreamOutput.value = true
 
   setTimeout(() => {
@@ -195,24 +178,16 @@ const handleStreamComplete = (content: string) => {
       }
       worldLoading.value = false
     } else {
-      // 角色
-      const char: CharacterDraft = {
-        name: data.name || '',
-        role_type: data.role_type || 'main',
-        age: data.age || '',
-        identity: data.identity || '',
-        profile: data.profile || '',
-      }
-      if (pendingStreamType === 'character_main') {
-        protagonist.value = char
-        ElMessage.success('AI 已生成主角，请审核')
-      } else if (pendingStreamType === 'character_heroine') {
-        heroine.value = char
-        ElMessage.success('AI 已生成女主，请审核')
-      } else if (pendingStreamType === 'character_villain') {
-        villain.value = char
-        ElMessage.success('AI 已生成反派，请审核')
-      }
+      // 角色：填充对应的草稿对象
+      const target = pendingStreamType === 'character_main' ? protagonistDraft
+        : pendingStreamType === 'character_heroine' ? heroineDraft
+        : villainDraft
+      target.name = data.name || target.name
+      target.role_type = data.role_type || target.role_type
+      target.age = data.age || target.age
+      target.identity = data.identity || target.identity
+      target.profile = data.profile || target.profile
+      ElMessage.success('AI 已填充角色信息，请审核修改')
       characterLoading.value = false
     }
   } catch {
@@ -227,15 +202,13 @@ const handleStreamComplete = (content: string) => {
       worldLoading.value = false
       ElMessage.warning('AI 返回格式异常，已填入原始内容，请手动调整')
     } else {
-      // 角色解析失败，填入 profile
-      const char: CharacterDraft = {
-        name: '', role_type: 'main', age: '', identity: '', profile: content,
-      }
-      if (pendingStreamType === 'character_main') protagonist.value = char
-      else if (pendingStreamType === 'character_heroine') heroine.value = char
-      else if (pendingStreamType === 'character_villain') villain.value = char
+      // 角色解析失败，将原文填入 profile
+      const target = pendingStreamType === 'character_main' ? protagonistDraft
+        : pendingStreamType === 'character_heroine' ? heroineDraft
+        : villainDraft
+      target.profile = content
       characterLoading.value = false
-      ElMessage.warning('AI 返回格式异常，请手动补充信息')
+      ElMessage.warning('AI 返回格式异常，已填入原文，请手动调整')
     }
   }
 }
@@ -293,15 +266,15 @@ const handleCreate = async () => {
     }
 
     // 3. 创建角色
-    const chars = [protagonist.value, heroine.value, villain.value].filter(Boolean)
+    const chars = [protagonistDraft, heroineDraft, villainDraft]
     for (const char of chars) {
-      if (char!.name.trim()) {
+      if (char.name.trim()) {
         await api.post(`/projects/${project.id}/characters`, {
-          name: char!.name,
-          role_type: char!.role_type,
-          age: char!.age,
-          identity: char!.identity,
-          profile: char!.profile,
+          name: char.name,
+          role_type: char.role_type,
+          age: char.age,
+          identity: char.identity,
+          profile: char.profile,
         }).catch(e => console.error('创建角色失败:', e))
       }
     }
@@ -323,7 +296,7 @@ const getCategoryLabel = (cat: string) => {
 const summaryText = computed(() => {
   const parts = [`${form.genre}类`]
   if (worldItems.value.length) parts.push(`${worldItems.value.length} 条世界观`)
-  const charCount = [protagonist.value, heroine.value, villain.value].filter(Boolean).length
+  const charCount = [protagonistDraft, heroineDraft, villainDraft].filter(c => c.name.trim()).length
   if (charCount) parts.push(`${charCount} 个角色`)
   return parts.join(' · ')
 })
@@ -398,27 +371,24 @@ const summaryText = computed(() => {
           <div class="step-header">
             <div>
               <h2>🌍 世界观设定</h2>
-              <p class="hint">AI 根据你的小说信息生成世界观体系，你可以编辑、删除或添加</p>
+              <p class="hint">手动填写世界观，或让 AI 辅助生成后再编辑调整</p>
             </div>
             <div class="step-actions">
               <el-input
                 v-model="worldHint"
-                placeholder="补充要求..."
+                placeholder="给 AI 的补充要求..."
                 clearable
                 style="width: 200px; margin-right: 10px"
                 size="small"
               />
               <el-button type="primary" size="small" :loading="worldLoading" @click="generateWorld">
-                🔄 {{ worldItems.length > 0 ? '重新生成' : 'AI 生成' }}
-              </el-button>
-              <el-button size="small" @click="addWorldItem">
-                ✏️ 手动添加
+                🤖 AI 辅助生成
               </el-button>
             </div>
           </div>
 
           <!-- 世界观列表 -->
-          <div v-if="worldItems.length > 0" class="world-list">
+          <div class="world-list">
             <div v-for="(item, index) in worldItems" :key="index" class="world-card">
               <div class="world-card-header">
                 <el-select v-model="item.category" size="small" style="width: 120px">
@@ -440,15 +410,15 @@ const summaryText = computed(() => {
             </div>
           </div>
 
-          <!-- 加载中 -->
-          <div v-else-if="worldLoading" class="loading-state">
-            <el-icon class="is-loading" :size="32"><Loading /></el-icon>
-            <p>AI 正在构思世界观...</p>
-          </div>
+          <!-- 手动添加按钮 -->
+          <el-button @click="addWorldItem" style="margin-top: 12px">
+            ✏️ 手动添加一条
+          </el-button>
 
-          <!-- 空状态 -->
-          <div v-else class="empty-state">
-            <p>点击「AI 生成」开始构建世界观</p>
+          <!-- 加载中提示 -->
+          <div v-if="worldLoading" class="loading-hint">
+            <el-icon class="is-loading" :size="16"><Loading /></el-icon>
+            <span>AI 生成中，结果将追加到列表...</span>
           </div>
         </div>
 
@@ -457,7 +427,7 @@ const summaryText = computed(() => {
           <div class="step-header">
             <div>
               <h2>👥 核心角色</h2>
-              <p class="hint">AI 根据小说信息和世界观生成角色，你可以编辑或重新生成</p>
+              <p class="hint">手动填写角色信息，或让 AI 辅助生成后再编辑调整</p>
             </div>
           </div>
 
@@ -466,35 +436,30 @@ const summaryText = computed(() => {
             <el-tab-pane label="🌟 主角" name="protagonist">
               <div class="character-form">
                 <div class="char-toolbar">
-                  <el-input v-model="characterHint" placeholder="补充要求..." clearable size="small" style="width: 200px" />
+                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 200px" />
                   <el-button type="primary" size="small" :loading="characterLoading && pendingStreamType === 'character_main'" @click="generateCharacter('main')">
-                    🔄 {{ protagonist ? '重新生成' : 'AI 生成主角' }}
+                    🤖 AI 辅助生成
                   </el-button>
                 </div>
-                <template v-if="protagonist">
-                  <el-form label-position="top">
-                    <el-row :gutter="20">
-                      <el-col :span="8">
-                        <el-form-item label="姓名"><el-input v-model="protagonist.name" /></el-form-item>
-                      </el-col>
-                      <el-col :span="8">
-                        <el-form-item label="年龄"><el-input v-model="protagonist.age" /></el-form-item>
-                      </el-col>
-                      <el-col :span="8">
-                        <el-form-item label="身份"><el-input v-model="protagonist.identity" /></el-form-item>
-                      </el-col>
-                    </el-row>
-                    <el-form-item label="人物设定">
-                      <el-input v-model="protagonist.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
-                    </el-form-item>
-                  </el-form>
-                </template>
-                <div v-else-if="characterLoading && pendingStreamType === 'character_main'" class="loading-state">
-                  <el-icon class="is-loading" :size="24"><Loading /></el-icon>
-                  <p>AI 正在构思主角...</p>
-                </div>
-                <div v-else class="empty-state">
-                  <p>点击「AI 生成主角」开始</p>
+                <el-form label-position="top">
+                  <el-row :gutter="20">
+                    <el-col :span="8">
+                      <el-form-item label="姓名"><el-input v-model="protagonistDraft.name" placeholder="主角姓名" /></el-form-item>
+                    </el-col>
+                    <el-col :span="8">
+                      <el-form-item label="年龄"><el-input v-model="protagonistDraft.age" placeholder="年龄" /></el-form-item>
+                    </el-col>
+                    <el-col :span="8">
+                      <el-form-item label="身份"><el-input v-model="protagonistDraft.identity" placeholder="身份/职业" /></el-form-item>
+                    </el-col>
+                  </el-row>
+                  <el-form-item label="人物设定">
+                    <el-input v-model="protagonistDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
+                  </el-form-item>
+                </el-form>
+                <div v-if="characterLoading && pendingStreamType === 'character_main'" class="loading-hint">
+                  <el-icon class="is-loading" :size="16"><Loading /></el-icon>
+                  <span>AI 生成中，结果将填入表单...</span>
                 </div>
               </div>
             </el-tab-pane>
@@ -503,35 +468,30 @@ const summaryText = computed(() => {
             <el-tab-pane label="💖 女主" name="heroine">
               <div class="character-form">
                 <div class="char-toolbar">
-                  <el-input v-model="characterHint" placeholder="补充要求..." clearable size="small" style="width: 200px" />
+                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 200px" />
                   <el-button type="primary" size="small" :loading="characterLoading && pendingStreamType === 'character_heroine'" @click="generateCharacter('supporting')">
-                    🔄 {{ heroine ? '重新生成' : 'AI 生成女主' }}
+                    🤖 AI 辅助生成
                   </el-button>
                 </div>
-                <template v-if="heroine">
-                  <el-form label-position="top">
-                    <el-row :gutter="20">
-                      <el-col :span="8">
-                        <el-form-item label="姓名"><el-input v-model="heroine.name" /></el-form-item>
-                      </el-col>
-                      <el-col :span="8">
-                        <el-form-item label="年龄"><el-input v-model="heroine.age" /></el-form-item>
-                      </el-col>
-                      <el-col :span="8">
-                        <el-form-item label="身份"><el-input v-model="heroine.identity" /></el-form-item>
-                      </el-col>
-                    </el-row>
-                    <el-form-item label="人物设定">
-                      <el-input v-model="heroine.profile" type="textarea" :rows="6" />
-                    </el-form-item>
-                  </el-form>
-                </template>
-                <div v-else-if="characterLoading && pendingStreamType === 'character_heroine'" class="loading-state">
-                  <el-icon class="is-loading" :size="24"><Loading /></el-icon>
-                  <p>AI 正在构思女主...</p>
-                </div>
-                <div v-else class="empty-state">
-                  <p>点击「AI 生成女主」开始（可选）</p>
+                <el-form label-position="top">
+                  <el-row :gutter="20">
+                    <el-col :span="8">
+                      <el-form-item label="姓名"><el-input v-model="heroineDraft.name" placeholder="女主姓名" /></el-form-item>
+                    </el-col>
+                    <el-col :span="8">
+                      <el-form-item label="年龄"><el-input v-model="heroineDraft.age" placeholder="年龄" /></el-form-item>
+                    </el-col>
+                    <el-col :span="8">
+                      <el-form-item label="身份"><el-input v-model="heroineDraft.identity" placeholder="身份/职业" /></el-form-item>
+                    </el-col>
+                  </el-row>
+                  <el-form-item label="人物设定">
+                    <el-input v-model="heroineDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
+                  </el-form-item>
+                </el-form>
+                <div v-if="characterLoading && pendingStreamType === 'character_heroine'" class="loading-hint">
+                  <el-icon class="is-loading" :size="16"><Loading /></el-icon>
+                  <span>AI 生成中...</span>
                 </div>
               </div>
             </el-tab-pane>
@@ -540,35 +500,30 @@ const summaryText = computed(() => {
             <el-tab-pane label="👹 反派" name="villain">
               <div class="character-form">
                 <div class="char-toolbar">
-                  <el-input v-model="characterHint" placeholder="补充要求..." clearable size="small" style="width: 200px" />
+                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 200px" />
                   <el-button type="primary" size="small" :loading="characterLoading && pendingStreamType === 'character_villain'" @click="generateCharacter('supporting')">
-                    🔄 {{ villain ? '重新生成' : 'AI 生成反派' }}
+                    🤖 AI 辅助生成
                   </el-button>
                 </div>
-                <template v-if="villain">
-                  <el-form label-position="top">
-                    <el-row :gutter="20">
-                      <el-col :span="8">
-                        <el-form-item label="姓名"><el-input v-model="villain.name" /></el-form-item>
-                      </el-col>
-                      <el-col :span="8">
-                        <el-form-item label="年龄"><el-input v-model="villain.age" /></el-form-item>
-                      </el-col>
-                      <el-col :span="8">
-                        <el-form-item label="身份"><el-input v-model="villain.identity" /></el-form-item>
-                      </el-col>
-                    </el-row>
-                    <el-form-item label="人物设定">
-                      <el-input v-model="villain.profile" type="textarea" :rows="6" />
-                    </el-form-item>
-                  </el-form>
-                </template>
-                <div v-else-if="characterLoading && pendingStreamType === 'character_villain'" class="loading-state">
-                  <el-icon class="is-loading" :size="24"><Loading /></el-icon>
-                  <p>AI 正在构思反派...</p>
-                </div>
-                <div v-else class="empty-state">
-                  <p>点击「AI 生成反派」开始（可选）</p>
+                <el-form label-position="top">
+                  <el-row :gutter="20">
+                    <el-col :span="8">
+                      <el-form-item label="姓名"><el-input v-model="villainDraft.name" placeholder="反派姓名" /></el-form-item>
+                    </el-col>
+                    <el-col :span="8">
+                      <el-form-item label="年龄"><el-input v-model="villainDraft.age" placeholder="年龄" /></el-form-item>
+                    </el-col>
+                    <el-col :span="8">
+                      <el-form-item label="身份"><el-input v-model="villainDraft.identity" placeholder="身份/职业" /></el-form-item>
+                    </el-col>
+                  </el-row>
+                  <el-form-item label="人物设定">
+                    <el-input v-model="villainDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
+                  </el-form-item>
+                </el-form>
+                <div v-if="characterLoading && pendingStreamType === 'character_villain'" class="loading-hint">
+                  <el-icon class="is-loading" :size="16"><Loading /></el-icon>
+                  <span>AI 生成中...</span>
                 </div>
               </div>
             </el-tab-pane>
@@ -603,19 +558,19 @@ const summaryText = computed(() => {
 
             <div class="summary-section">
               <h3>👥 角色</h3>
-              <div v-if="protagonist" class="summary-item">
+              <div v-if="protagonistDraft.name" class="summary-item">
                 <span class="label">主角：</span>
-                <span class="value">{{ protagonist.name }} - {{ protagonist.identity }}</span>
+                <span class="value">{{ protagonistDraft.name }} - {{ protagonistDraft.identity }}</span>
               </div>
-              <div v-if="heroine" class="summary-item">
+              <div v-if="heroineDraft.name" class="summary-item">
                 <span class="label">女主：</span>
-                <span class="value">{{ heroine.name }} - {{ heroine.identity }}</span>
+                <span class="value">{{ heroineDraft.name }} - {{ heroineDraft.identity }}</span>
               </div>
-              <div v-if="villain" class="summary-item">
+              <div v-if="villainDraft.name" class="summary-item">
                 <span class="label">反派：</span>
-                <span class="value">{{ villain.name }} - {{ villain.identity }}</span>
+                <span class="value">{{ villainDraft.name }} - {{ villainDraft.identity }}</span>
               </div>
-              <div v-if="!protagonist && !heroine && !villain" class="summary-item">
+              <div v-if="!protagonistDraft.name && !heroineDraft.name && !villainDraft.name" class="summary-item">
                 <span class="label">角色：</span><span class="value">未设置</span>
               </div>
             </div>
@@ -751,6 +706,18 @@ const summaryText = computed(() => {
   color: #909399;
 
   p { margin-top: 12px; }
+}
+
+.loading-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 16px;
+  background: #ecf5ff;
+  border-radius: 6px;
+  color: #409eff;
+  font-size: 13px;
 }
 
 // 摘要
