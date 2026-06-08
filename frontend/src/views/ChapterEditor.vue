@@ -146,7 +146,8 @@ const handleSave = async () => {
       // 编辑模式：更新
       await api.put(`/chapters/${chapterId}`, {
         title: chapter.value.title,
-        content: chapter.value.content
+        content: chapter.value.content,
+        notes: chapter.value.notes || ''
       })
       lastSavedContent = chapter.value.content || ''
       isDirty = false
@@ -915,6 +916,18 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
               </div>
             </div>
           </div>
+
+          <!-- 创作笔记 -->
+          <div class="section" v-if="chapter.notes">
+            <div class="section-title">
+              <span class="icon">📋</span>
+              <span>创作笔记</span>
+              <button class="btn-clear-note" @click="chapter.notes = ''" title="清空笔记">清空</button>
+            </div>
+            <div class="notes-content">
+              <textarea v-model="chapter.notes" class="notes-textarea" placeholder="创作笔记..." rows="6"></textarea>
+            </div>
+          </div>
         </div>
       </aside>
       
@@ -1594,6 +1607,42 @@ $radius-lg: 12px;
     color: $text-secondary;
     line-height: 1.5;
   }
+}
+
+.notes-content {
+  margin-top: 8px;
+}
+
+.notes-textarea {
+  width: 100%;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+  font-family: inherit;
+  color: #555;
+  background: #fffbe6;
+  transition: border-color 0.2s;
+
+  &:focus {
+    outline: none;
+    border-color: #667eea;
+    box-shadow: 0 0 0 2px rgba(102,126,234,0.1);
+  }
+}
+
+.btn-clear-note {
+  margin-left: auto;
+  font-size: 11px;
+  color: #999;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  &:hover { background: #fff0f0; color: #ff4d4f; }
 }
 
 // 编辑器主区域

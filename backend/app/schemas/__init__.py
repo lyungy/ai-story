@@ -85,6 +85,7 @@ class ChapterDetailResponse(ChapterResponse):
     content: Optional[str] = None
     blueprint: Optional[str] = None
     notes: Optional[str] = None
+    notes: Optional[str] = None
 
 
 # ==================== 角色 Schemas ====================
