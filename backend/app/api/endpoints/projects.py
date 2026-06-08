@@ -162,3 +162,63 @@ async def get_writing_stats(project_id: int, db: AsyncSession = Depends(get_db))
         'target_word_count': project.target_word_count,
         'completion_rate': round(total_words / project.target_word_count * 100, 1) if project.target_word_count else 0,
     }
+
+
+@router.get("/projects/{project_id}/search")
+async def global_search(project_id: int, q: str = '', db: AsyncSession = Depends(get_db)):
+    """全局全文搜索（章节/角色/世界观/伏笔）"""
+    if not q or len(q.strip()) < 1:
+        return {"results": []}
+
+    results = []
+    q_lower = q.lower()
+
+    # 搜索章节
+    ch_result = await db.execute(select(Chapter).where(Chapter.project_id == project_id))
+    for ch in ch_result.scalars().all():
+        title_match = ch.title and q_lower in ch.title.lower()
+        content_match = ch.content and q_lower in ch.content.lower()
+        if title_match or content_match:
+            snippet = ''
+            if content_match and ch.content:
+                idx = ch.content.lower().find(q_lower)
+                start = max(0, idx - 60)
+                end = min(len(ch.content), idx + len(q) + 60)
+                snippet = ch.content[start:end].replace('\n', ' ')
+            results.append({
+                'type': 'chapter', 'id': ch.id, 'chapter_number': ch.chapter_number,
+                'title': ch.title or '未命名', 'match': 'title' if title_match else 'content',
+                'snippet': snippet or (ch.title or ''),
+            })
+
+    # 搜索角色
+    from app.models import Character
+    char_result = await db.execute(select(Character).where(Character.project_id == project_id))
+    for c in char_result.scalars().all():
+        if q_lower in (c.name or '').lower() or q_lower in (c.profile or '').lower() or q_lower in (c.identity or '').lower():
+            results.append({
+                'type': 'character', 'id': c.id, 'name': c.name,
+                'snippet': (c.profile or c.identity or '')[:120],
+            })
+
+    # 搜索世界观
+    from app.models import WorldBuilding
+    wb_result = await db.execute(select(WorldBuilding).where(WorldBuilding.project_id == project_id))
+    for w in wb_result.scalars().all():
+        if q_lower in (w.title or '').lower() or q_lower in (w.content or '').lower():
+            results.append({
+                'type': 'worldbuilding', 'id': w.id, 'title': w.title,
+                'snippet': (w.content or '')[:120],
+            })
+
+    # 搜索伏笔
+    from app.models import Foreshadowing
+    fs_result = await db.execute(select(Foreshadowing).where(Foreshadowing.project_id == project_id))
+    for f in fs_result.scalars().all():
+        if q_lower in (f.code or '').lower() or q_lower in (f.description or '').lower():
+            results.append({
+                'type': 'foreshadowing', 'id': f.id, 'code': f.code,
+                'snippet': (f.description or '')[:120],
+            })
+
+    return {"results": results[:50], "total": len(results)}

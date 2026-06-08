@@ -72,6 +72,7 @@ class ChapterResponse(BaseModel):
     title: Optional[str] = None
     word_count: int
     status: str
+    blueprint: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

@@ -2,9 +2,17 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageBreadcrumb from '@/components/PageBreadcrumb.vue'
+import GlobalSearch from '@/components/GlobalSearch.vue'
 
 const router = useRouter()
 const isCollapse = ref(false)
+const showSearch = ref(false)
+
+// 从路由中提取 projectId
+const getProjectId = (): number => {
+  const id = router.currentRoute.value.params.id || router.currentRoute.value.params.projectId
+  return Number(id) || 0
+}
 
 const handleSelect = (key: string) => {
   router.push(key)
@@ -29,6 +37,11 @@ const handleSelect = (key: string) => {
         <el-menu-item index="/">
           <el-icon><HomeFilled /></el-icon>
           <template #title>首页</template>
+        </el-menu-item>
+
+        <el-menu-item v-if="getProjectId()" @click="showSearch = true">
+          <el-icon><Search /></el-icon>
+          <template #title>搜索</template>
         </el-menu-item>
         
         <el-menu-item index="/projects">
@@ -60,6 +73,9 @@ const handleSelect = (key: string) => {
       <PageBreadcrumb />
       <slot />
     </el-main>
+
+    <!-- 全局搜索 -->
+    <GlobalSearch v-model:visible="showSearch" :project-id="getProjectId()" />
   </el-container>
 </template>
 

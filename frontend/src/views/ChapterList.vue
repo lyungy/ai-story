@@ -18,6 +18,7 @@ const statusFilter = ref('all')  // all | draft | completed
 const sortBy = ref('chapter_number')  // chapter_number | word_count | updated_at
 const sortOrder = ref<'asc' | 'desc'>('asc')
 const groupByVolume = ref(true)
+const viewMode = ref<'card' | 'outline'>('card')  // 卡片视图 / 大纲视图
 
 const filteredChapters = computed(() => {
   let list = [...chapters.value]
@@ -278,6 +279,10 @@ onMounted(loadData)
         </el-button-group>
       </div>
       <el-switch v-model="groupByVolume" active-text="按卷分组" size="default" />
+      <el-radio-group v-model="viewMode" size="default">
+        <el-radio-button value="card">卡片</el-radio-button>
+        <el-radio-button value="outline">大纲</el-radio-button>
+      </el-radio-group>
     </div>
 
     <!-- 选择模式提示栏 -->
@@ -418,6 +423,20 @@ onMounted(loadData)
         </div>
       </template>
 
+      <!-- 大纲视图 -->
+      <div v-if="viewMode === 'outline' && filteredChapters.length > 0" class="outline-view">
+        <div v-for="ch in filteredChapters" :key="ch.id" class="outline-item" @click="editChapter(ch)">
+          <div class="outline-head">
+            <span class="outline-num">第{{ ch.chapter_number }}章</span>
+            <span class="outline-title">{{ ch.title || '未命名章节' }}</span>
+            <el-tag :type="getStatusTag(ch.status).type" size="small">{{ getStatusTag(ch.status).label }}</el-tag>
+            <span class="outline-words">{{ (ch.word_count || 0).toLocaleString() }} 字</span>
+          </div>
+          <div class="outline-blueprint" v-if="ch.blueprint">{{ ch.blueprint }}</div>
+          <div class="outline-blueprint empty" v-else>暂无章节规划</div>
+        </div>
+      </div>
+
       <el-empty v-if="filteredChapters.length === 0 && chapters.length > 0" description="没有匹配的章节">
         <el-button @click="searchQuery = ''; statusFilter = 'all'">清除筛选</el-button>
       </el-empty>
@@ -444,6 +463,55 @@ onMounted(loadData)
   box-shadow: 0 1px 3px rgba(0,0,0,0.04);
 
   .sort-group { margin-left: auto; }
+}
+
+.outline-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.outline-item {
+  padding: 14px 18px;
+  background: #fff;
+  border-radius: 10px;
+  border: 1px solid #f0f0f0;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover { border-color: #667eea; box-shadow: 0 2px 8px rgba(102,126,234,0.1); }
+
+  .outline-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .outline-num {
+    font-weight: 700;
+    color: #667eea;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .outline-title {
+    font-weight: 600;
+    font-size: 14px;
+    color: #333;
+    flex: 1;
+  }
+  .outline-words {
+    font-size: 12px;
+    color: #aaa;
+  }
+  .outline-blueprint {
+    margin-top: 8px;
+    font-size: 13px;
+    color: #666;
+    line-height: 1.6;
+    padding-left: 52px;
+
+    &.empty { color: #ccc; font-style: italic; }
+  }
 }
 
 .volume-group {

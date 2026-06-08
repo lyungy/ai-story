@@ -20,6 +20,7 @@ const prevChapter = ref<any>(null)  // 上一章（用于参考）
 const showRefPanel = ref(true)  // 参考面板折叠状态
 const characters = ref([])
 const foreshadowing = ref([])
+const plotProgress = ref<any[]>([])  // 最近的情节进展
 const templates = ref([])
 const loading = ref(true)
 const generating = ref(false)
@@ -57,14 +58,16 @@ const loadData = async () => {
   try {
     if (isCreateMode.value) {
       // 新建模式：只加载项目信息，初始化空章节
-      const [projectData, charactersData, foreshadowingData] = await Promise.all([
+      const [projectData, charactersData, foreshadowingData, ppData] = await Promise.all([
         api.get(`/projects/${projectId}`),
         api.get(`/projects/${projectId}/characters`),
-        api.get(`/projects/${projectId}/foreshadowing`)
+        api.get(`/projects/${projectId}/foreshadowing`),
+        api.get(`/projects/${projectId}/plot-progress`).catch(() => []),
       ])
       project.value = projectData
       characters.value = charactersData
       foreshadowing.value = foreshadowingData
+      plotProgress.value = (ppData || []).slice(-5).reverse()  // 最近5条
       templates.value = []
       // 获取已有章节数，自动计算下一章号
       const chapters = await api.get(`/projects/${projectId}/chapters`)
@@ -78,18 +81,20 @@ const loadData = async () => {
       }
     } else {
       // 编辑模式：加载全部数据
-      const [projectData, chapterData, charactersData, foreshadowingData, templatesData] = await Promise.all([
+      const [projectData, chapterData, charactersData, foreshadowingData, templatesData, ppData] = await Promise.all([
         api.get(`/projects/${projectId}`),
         api.get(`/chapters/${chapterId}`),
         api.get(`/projects/${projectId}/characters`),
         api.get(`/projects/${projectId}/foreshadowing`),
-        api.get('/templates', { params: { category: 'prompt' } })
+        api.get('/templates', { params: { category: 'prompt' } }),
+        api.get(`/projects/${projectId}/plot-progress`).catch(() => []),
       ])
       
       project.value = projectData
       chapter.value = chapterData
       characters.value = charactersData
       foreshadowing.value = foreshadowingData
+      plotProgress.value = (ppData || []).slice(-5).reverse()  // 最近5条
       templates.value = templatesData
 
       // 加载上一章结尾（参考用）
@@ -850,6 +855,21 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
             </div>
           </div>
           
+          <!-- 情节进展 -->
+          <div class="section" v-if="plotProgress.length > 0">
+            <div class="section-title">
+              <span class="icon">📊</span>
+              <span>最近情节进展</span>
+            </div>
+            <div class="plot-progress-cards">
+              <div v-for="pp in plotProgress" :key="pp.id" class="pp-card">
+                <div class="pp-chapter">第{{ pp.chapter_number || '?' }}章</div>
+                <div class="pp-event" v-if="pp.core_event">{{ pp.core_event }}</div>
+                <div class="pp-mood" v-if="pp.mood">{{ pp.mood }}</div>
+              </div>
+            </div>
+          </div>
+
           <!-- 伏笔卡片 -->
           <div class="section">
             <div class="section-title">
@@ -1474,6 +1494,36 @@ $radius-lg: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.plot-progress-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pp-card {
+  padding: 10px 12px;
+  background: #f0f5ff;
+  border-radius: 8px;
+  border-left: 3px solid #597ef7;
+
+  .pp-chapter {
+    font-size: 12px;
+    font-weight: 600;
+    color: #597ef7;
+    margin-bottom: 4px;
+  }
+  .pp-event {
+    font-size: 12px;
+    color: #333;
+    line-height: 1.5;
+  }
+  .pp-mood {
+    font-size: 11px;
+    color: #999;
+    margin-top: 4px;
+  }
 }
 
 .foreshadowing-card {
