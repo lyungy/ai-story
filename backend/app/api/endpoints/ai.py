@@ -40,10 +40,12 @@ async def list_providers():
 async def generate(request: AIGenerateRequest):
     """AI生成（简单模式）"""
     try:
+        provider = request.provider or config.llm.default_provider
+        model = request.model or config.llm.default_model
         messages = [{"role": "user", "content": request.prompt}]
         result = await ai_service.generate(
-            provider_name=request.provider,
-            model_id=request.model,
+            provider_name=provider,
+            model_id=model,
             messages=messages,
             temperature=request.temperature,
             max_tokens=request.max_tokens,
@@ -58,10 +60,12 @@ async def generate(request: AIGenerateRequest):
 async def chat(request: AIGenerateRequest):
     """AI对话"""
     try:
+        provider = request.provider or config.llm.default_provider
+        model = request.model or config.llm.default_model
         messages = [{"role": "user", "content": request.prompt}]
         result = await ai_service.generate(
-            provider_name=request.provider,
-            model_id=request.model,
+            provider_name=provider,
+            model_id=model,
             messages=messages,
             temperature=request.temperature,
             max_tokens=request.max_tokens,

@@ -135,8 +135,8 @@ class CharacterDetailResponse(CharacterResponse):
 
 class AIGenerateRequest(BaseModel):
     """AI生成请求"""
-    provider: str = Field(..., description="AI提供商名称")
-    model: str = Field(..., description="模型ID")
+    provider: Optional[str] = Field(None, description="AI提供商名称（为空则用默认）")
+    model: Optional[str] = Field(None, description="模型ID（为空则用默认）")
     prompt: str = Field(..., description="提示词")
     max_tokens: Optional[int] = None
     temperature: Optional[float] = None

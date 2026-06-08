@@ -617,6 +617,13 @@ const selectionToolbar = ref({
   text: '',
 })
 
+// 记录鼠标位置用于定位浮层
+let lastMouseY = 0
+const onMouseUp = (e: MouseEvent) => {
+  lastMouseY = e.clientY
+  setTimeout(checkSelection, 10)
+}
+
 const checkSelection = () => {
   const el = textareaRef.value
   if (!el) return
@@ -631,13 +638,13 @@ const checkSelection = () => {
     selectionToolbar.value.show = false
     return
   }
+  // 使用鼠标 Y 坐标定位，相对于 textarea 容器
   const rect = el.getBoundingClientRect()
-  const lineHeight = 24
-  const linesBefore = el.value.substring(0, start).split('\n').length
-  const top = Math.min((linesBefore * lineHeight) - el.scrollTop + 40, rect.height - 50)
+  const relativeY = lastMouseY - rect.top + 20
+  const top = Math.min(Math.max(relativeY, 10), rect.height - 60)
   selectionToolbar.value = {
     show: true,
-    style: { position: 'absolute', top: top + 'px', left: '50%', transform: 'translateX(-50%)', zIndex: 100 },
+    style: { position: 'absolute', top: top + 'px', left: '50%', transform: 'translateX(-50%)', zIndex: 9999 },
     loading: false,
     start, end, text: selectedText,
   }
@@ -959,7 +966,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
               class="editor-textarea"
               placeholder="开始写作...&#10;&#10;提示：选中文本可使用 AI 局部操作"
               spellcheck="false"
-              @mouseup="checkSelection"
+              @mouseup="onMouseUp($event)"
               @keyup="checkSelection"
             ></textarea>
             <!-- 选中文本 AI 工具栏 -->
@@ -1747,6 +1754,7 @@ $radius-lg: 12px;
 }
 
 .editor-inner {
+  position: relative;
   max-width: 800px;
   margin: 0 auto;
   background: $surface;
