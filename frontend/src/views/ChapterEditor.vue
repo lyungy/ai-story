@@ -278,6 +278,10 @@ const handleStreamComplete = (content: string) => {
     handleStreamCompletePlotProgress(content)
     return
   }
+  if (pendingStreamType === 'rewrite') {
+    handleRewriteComplete(content)
+    return
+  }
 
   showStreamOutput.value = false
 
@@ -650,27 +654,78 @@ const checkSelection = () => {
   }
 }
 
-const aiRewrite = async (type: string) => {
+// 改写类型标签
+const rewriteTypeLabel: Record<string, string> = {
+  rewrite: '✏️ 改写',
+  expand: '📝 扩写',
+  shrink: '📎 缩写',
+  dialogue: '💬 对话化',
+}
+
+// 改写预览弹窗
+const showRewritePreview = ref(false)
+const rewritePreviewData = ref({ original: '', result: '', type: '' })
+const rewritePreviewEditable = ref('')
+
+const aiRewrite = (type: string) => {
   const { text, start, end } = selectionToolbar.value
-  selectionToolbar.value.loading = true
   selectionToolbar.value.show = false
+
   const prompts: Record<string, string> = {
-    rewrite: `请改写以下内容，保持原意但用不同的表达方式，保持相同的风格和长度：\n\n${text}`,
-    expand: `请将以下内容扩写，增加更多细节和描写，使其更丰富生动：\n\n${text}`,
-    shrink: `请将以下内容精简，去除冗余，保留核心信息，缩短为原文的 50-70%：\n\n${text}`,
-    dialogue: `请将以下叙述改写为对话形式，加入角色的台词和动作描写：\n\n${text}`,
+    rewrite: `请改写以下内容，保持原意但用不同的表达方式，保持相同的风格和长度。只输出改写后的内容，不要加任何解释：\n\n${text}`,
+    expand: `请将以下内容扩写，增加更多细节和描写，使其更丰富生动。只输出扩写后的内容，不要加任何解释：\n\n${text}`,
+    shrink: `请将以下内容精简，去除冗余，保留核心信息，缩短为原文的 50-70%。只输出精简后的内容，不要加任何解释：\n\n${text}`,
+    dialogue: `请将以下叙述改写为对话形式，加入角色的台词和动作描写。只输出对话内容，不要加任何解释：\n\n${text}`,
   }
-  try {
-    const result = await api.post('/ai/generate', { prompt: prompts[type] || prompts.rewrite })
-    const newContent = result.content || result
-    const content = chapter.value.content || ''
-    chapter.value.content = content.substring(0, start) + newContent + content.substring(end)
-    ElMessage.success('AI 改写完成')
-  } catch (e: any) {
-    ElMessage.error(e?.message || 'AI 改写失败')
-  } finally {
-    selectionToolbar.value.loading = false
+
+  pendingStreamType = 'rewrite'
+  pendingRewriteRange = { start, end, type }
+  showStreamOutput.value = true
+
+  setTimeout(() => {
+    streamRef.value?.startStreaming()
+    streamController = aiStream({
+      messages: [
+        { role: 'user', content: prompts[type] || prompts.rewrite },
+      ],
+      temperature: 0.7,
+      max_tokens: 4000,
+    }, {
+      onThinking: (text) => streamRef.value?.appendThinking(text),
+      onContent: (text) => streamRef.value?.appendContent(text),
+      onDone: () => streamRef.value?.setDone(),
+      onError: (msg) => streamRef.value?.setError(msg),
+    })
+  }, 100)
+}
+
+// 改写流式完成 → 弹出预览确认
+let pendingRewriteRange = { start: 0, end: 0, type: '' }
+
+const handleRewriteComplete = (content: string) => {
+  showStreamOutput.value = false
+  rewritePreviewData.value = {
+    original: selectionToolbar.value.text || '',
+    result: content,
+    type: pendingRewriteRange.type,
   }
+  rewritePreviewEditable.value = content
+  showRewritePreview.value = true
+}
+
+// 确认替换
+const confirmRewrite = () => {
+  const { start, end } = pendingRewriteRange
+  const content = chapter.value.content || ''
+  chapter.value.content = content.substring(0, start) + rewritePreviewEditable.value + content.substring(end)
+  showRewritePreview.value = false
+  ElMessage.success('已替换')
+}
+
+// 取消改写
+const cancelRewrite = () => {
+  showRewritePreview.value = false
+  ElMessage.info('已取消')
 }
 
 // Ctrl+S / Cmd+S 快捷键
@@ -1096,10 +1151,41 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
     <StreamOutput
       ref="streamRef"
       v-model:visible="showStreamOutput"
-      title="🤖 AI 生成章节"
+      :title="pendingStreamType === 'rewrite' ? (rewriteTypeLabel[pendingRewriteRange.type] || 'AI 改写') + ' - 预览中' : '🤖 AI 生成章节'"
       @complete="handleStreamComplete"
       @stop="handleStreamStop"
     />
+
+    <!-- 改写预览确认弹窗 -->
+    <el-dialog
+      v-model="showRewritePreview"
+      :title="(rewriteTypeLabel[rewritePreviewData.type] || 'AI 改写') + ' - 确认替换'"
+      width="60%"
+      top="8vh"
+      :close-on-click-modal="false"
+    >
+      <div class="rewrite-preview">
+        <div class="rewrite-compare">
+          <div class="rewrite-original">
+            <div class="rewrite-label">📝 原文</div>
+            <div class="rewrite-text">{{ rewritePreviewData.original }}</div>
+          </div>
+        </div>
+        <div class="rewrite-edit">
+          <div class="rewrite-label">🤖 AI 改写结果（可编辑）</div>
+          <el-input
+            v-model="rewritePreviewEditable"
+            type="textarea"
+            :rows="8"
+            placeholder="AI 改写结果..."
+          />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="cancelRewrite">❌ 取消</el-button>
+        <el-button type="primary" @click="confirmRewrite">✅ 确认替换</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1999,5 +2085,44 @@ $radius-lg: 12px;
   background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
   border-radius: 8px;
   border: 1px solid #ddd6fe;
+}
+
+.rewrite-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rewrite-compare {
+  background: #fff7f7;
+  border: 1px solid #fee2e2;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.rewrite-original {
+  .rewrite-text {
+    font-size: 14px;
+    line-height: 1.8;
+    color: #666;
+    max-height: 200px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+.rewrite-edit {
+  .el-textarea {
+    font-size: 15px;
+    line-height: 1.8;
+  }
+}
+
+.rewrite-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #6366f1;
+  margin-bottom: 10px;
 }
 </style>
