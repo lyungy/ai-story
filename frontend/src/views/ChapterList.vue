@@ -166,15 +166,6 @@ onMounted(loadData)
 
 <template>
   <div class="chapter-list-page" v-loading="loading">
-    <!-- 顶部导航 -->
-    <div class="page-nav">
-      <el-breadcrumb>
-        <el-breadcrumb-item :to="{ path: '/projects' }">项目管理</el-breadcrumb-item>
-        <el-breadcrumb-item :to="{ path: `/projects/${projectId}` }">{{ project?.name }}</el-breadcrumb-item>
-        <el-breadcrumb-item>章节管理</el-breadcrumb-item>
-      </el-breadcrumb>
-    </div>
-    
     <!-- 页面头部 -->
     <div class="page-header">
       <div class="header-left">

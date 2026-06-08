@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import PageBreadcrumb from '@/components/PageBreadcrumb.vue'
 
 const router = useRouter()
 const isCollapse = ref(false)
@@ -56,6 +57,7 @@ const handleSelect = (key: string) => {
     
     <!-- 主内容区 -->
     <el-main class="main">
+      <PageBreadcrumb />
       <slot />
     </el-main>
   </el-container>

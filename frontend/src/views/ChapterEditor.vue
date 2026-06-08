@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api/client'
 import { aiStream } from '@/api'
@@ -44,6 +44,10 @@ const showPromptPreview = ref(false)
 const promptPreviewData = ref(null)
 const isFullscreen = ref(false)
 const saving = ref(false)
+const saveStatus = ref<'saved' | 'saving' | 'unsaved' | 'idle'>('idle')
+let lastSavedContent = ''
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+let isDirty = false
 
 // 加载数据
 const loadData = async () => {
@@ -118,6 +122,9 @@ const handleSave = async () => {
         title: chapter.value.title,
         content: chapter.value.content
       })
+      lastSavedContent = chapter.value.content || ''
+      isDirty = false
+      saveStatus.value = 'saved'
       ElMessage.success('保存成功')
     }
   } catch (error) {
@@ -494,7 +501,100 @@ const toggleFullscreen = () => {
   isFullscreen.value = !isFullscreen.value
 }
 
-onMounted(loadData)
+// ==================== 自动保存 + 离开提醒 ====================
+
+// 内容变化监听，触发自动保存
+watch(
+  () => chapter.value?.content,
+  (newContent) => {
+    if (!newContent && newContent !== '') return
+    if (newContent === lastSavedContent) return
+    isDirty = true
+    saveStatus.value = 'unsaved'
+    scheduleAutoSave()
+  }
+)
+
+watch(
+  () => chapter.value?.title,
+  () => {
+    if (!chapter.value) return
+    isDirty = true
+    saveStatus.value = 'unsaved'
+    scheduleAutoSave()
+  }
+)
+
+const scheduleAutoSave = () => {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
+  if (isCreateMode.value) return  // 新建模式不自动保存（首次由 autoSaveIfCreate 处理）
+  autoSaveTimer = setTimeout(() => {
+    silentSave()
+  }, 30000)
+}
+
+const silentSave = async () => {
+  if (!isDirty || isCreateMode.value || saving.value) return
+  if (!chapter.value?.title?.trim()) return
+  saving.value = true
+  saveStatus.value = 'saving'
+  try {
+    await api.put(`/chapters/${chapterId}`, {
+      title: chapter.value.title,
+      content: chapter.value.content
+    })
+    lastSavedContent = chapter.value.content || ''
+    isDirty = false
+    saveStatus.value = 'saved'
+  } catch {
+    saveStatus.value = 'unsaved'
+  } finally {
+    saving.value = false
+  }
+}
+
+// Ctrl+S / Cmd+S 快捷键
+const handleKeydown = (e: KeyboardEvent) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+    e.preventDefault()
+    handleSave()
+  }
+}
+
+onMounted(() => {
+  loadData()
+  window.addEventListener('keydown', handleKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
+})
+
+// 离开页面提醒
+onBeforeRouteLeave((to, from, next) => {
+  if (!isDirty) return next()
+  ElMessageBox.confirm(
+    '当前章节有未保存的修改，确定离开吗？',
+    '未保存的修改',
+    {
+      confirmButtonText: '离开（不保存）',
+      cancelButtonText: '留下',
+      type: 'warning',
+    }
+  ).then(() => next()).catch(() => next(false))
+})
+
+// 浏览器关闭/刷新提醒
+const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (isDirty) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+window.addEventListener('beforeunload', handleBeforeUnload)
+onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnload))
+
 </script>
 
 <template>
@@ -541,7 +641,12 @@ onMounted(loadData)
           </span>
         </div>
         
-        <button class="btn-icon" @click="handleSave" :disabled="saving" title="保存">
+        <span class="save-status" :class="saveStatus">
+          <span v-if="saveStatus === 'saved'">✅ 已保存</span>
+          <span v-else-if="saveStatus === 'saving'">⏳ 保存中...</span>
+          <span v-else-if="saveStatus === 'unsaved'">⚠️ 未保存</span>
+        </span>
+        <button class="btn-icon" @click="handleSave" :disabled="saving" title="保存 (Ctrl+S)">
           <el-icon><Check /></el-icon>
         </button>
       </div>
@@ -1003,6 +1108,18 @@ $radius-lg: 12px;
   .stat-divider {
     color: $border;
   }
+}
+
+.save-status {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  white-space: nowrap;
+
+  &.saved { color: #52c41a; background: #f6ffed; }
+  &.saving { color: #faad14; background: #fffbe6; }
+  &.unsaved { color: #ff4d4f; background: #fff2f0; }
+  &.idle { color: #bbb; }
 }
 
 .btn-icon {

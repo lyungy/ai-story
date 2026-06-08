@@ -19,67 +19,97 @@ const router = createRouter({
       path: '/projects',
       name: 'ProjectList',
       component: () => import('@/views/ProjectList.vue'),
-      meta: { title: '项目列表' }
+      meta: { title: '项目管理' }
     },
     {
       path: '/projects/:id',
       name: 'ProjectDashboard',
       component: () => import('@/views/ProjectDashboard.vue'),
-      meta: { title: '项目工作台' }
+      meta: {
+        title: '项目工作台',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name' }]
+      }
     },
     {
       path: '/projects/:id/chapters',
       name: 'ChapterList',
       component: () => import('@/views/ChapterList.vue'),
-      meta: { title: '章节管理' }
+      meta: {
+        title: '章节管理',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '章节管理' }]
+      }
     },
     {
       path: '/projects/:projectId/chapters/new',
       name: 'ChapterCreate',
       component: () => import('@/views/ChapterEditor.vue'),
-      meta: { title: '新建章节' }
+      meta: {
+        title: '新建章节',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:projectId' }, { label: '新建章节' }]
+      }
     },
     {
       path: '/projects/:projectId/chapters/:chapterId',
       name: 'ChapterEditor',
       component: () => import('@/views/ChapterEditor.vue'),
-      meta: { title: '章节编辑' }
+      meta: {
+        title: '章节编辑',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:projectId' }, { label: '章节编辑' }]
+      }
     },
     {
       path: '/projects/:id/characters',
       name: 'CharacterList',
       component: () => import('@/views/CharacterList.vue'),
-      meta: { title: '角色管理' }
+      meta: {
+        title: '角色管理',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '角色管理' }]
+      }
     },
     {
       path: '/projects/:id/worldbuilding',
       name: 'WorldBuilding',
       component: () => import('@/views/WorldBuilding.vue'),
-      meta: { title: '世界观管理' }
+      meta: {
+        title: '世界观管理',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '世界观管理' }]
+      }
     },
     {
       path: '/projects/:id/indices',
       name: 'IndexManagement',
       component: () => import('@/views/IndexManagement.vue'),
-      meta: { title: '索引管理' }
+      meta: {
+        title: '索引管理',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '索引管理' }]
+      }
     },
     {
       path: '/projects/:id/consistency',
       name: 'ConsistencyCheck',
       component: () => import('@/views/ConsistencyCheck.vue'),
-      meta: { title: '一致性检查' }
+      meta: {
+        title: '一致性检查',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '一致性检查' }]
+      }
     },
     {
       path: '/projects/:id/settings',
       name: 'ProjectSettings',
       component: () => import('@/views/ProjectSettings.vue'),
-      meta: { title: '项目设置' }
+      meta: {
+        title: '项目设置',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '项目设置' }]
+      }
     },
     {
       path: '/projects/:id/export',
       name: 'ExportProject',
       component: () => import('@/views/ExportProject.vue'),
-      meta: { title: '导出项目' }
+      meta: {
+        title: '导出项目',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '导出项目' }]
+      }
     },
     {
       path: '/templates',
