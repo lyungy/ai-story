@@ -13,8 +13,8 @@ from typing import Optional
 
 
 class ConsistencyCheckRequest(BaseModel):
-    provider: str
-    model: str
+    provider: Optional[str] = None
+    model: Optional[str] = None
     check_types: list[str] = ["character", "plot", "world", "foreshadowing"]
 
 
@@ -211,9 +211,11 @@ async def check_consistency(
     ]
     
     try:
+        provider = request.provider or config.llm.default_provider
+        model = request.model or config.llm.default_model
         report = await ai_service.generate(
-            provider_name=request.provider,
-            model_id=request.model,
+            provider_name=provider,
+            model_id=model,
             messages=messages,
             max_tokens=4000
         )
@@ -231,8 +233,8 @@ async def check_consistency(
 
 
 class ContextBuildRequest(BaseModel):
-    provider: str
-    model: str
+    provider: Optional[str] = None
+    model: Optional[str] = None
     chapter_id: Optional[int] = None
     context_types: list[str] = ["world_rules", "characters", "plot", "foreshadowing"]
 

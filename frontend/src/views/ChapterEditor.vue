@@ -598,7 +598,8 @@ const silentSave = async () => {
   try {
     await api.put(`/chapters/${chapterId}`, {
       title: chapter.value.title,
-      content: chapter.value.content
+      content: chapter.value.content,
+      notes: chapter.value.notes || ''
     })
     lastSavedContent = chapter.value.content || ''
     isDirty = false
