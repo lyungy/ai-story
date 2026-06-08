@@ -16,6 +16,8 @@ const isCreateMode = computed(() => !chapterId || chapterId === 'new')
 
 const project = ref(null)
 const chapter = ref(null)
+const prevChapter = ref<any>(null)  // 上一章（用于参考）
+const showRefPanel = ref(true)  // 参考面板折叠状态
 const characters = ref([])
 const foreshadowing = ref([])
 const templates = ref([])
@@ -89,6 +91,22 @@ const loadData = async () => {
       characters.value = charactersData
       foreshadowing.value = foreshadowingData
       templates.value = templatesData
+
+      // 加载上一章结尾（参考用）
+      if (chapterData.chapter_number > 1) {
+        try {
+          const allChapters = await api.get(`/projects/${projectId}/chapters`)
+          const prev = allChapters.find((c: any) => c.chapter_number === chapterData.chapter_number - 1)
+          if (prev) {
+            const prevDetail = await api.get(`/chapters/${prev.id}`)
+            prevChapter.value = {
+              chapter_number: prevDetail.chapter_number,
+              title: prevDetail.title,
+              ending: (prevDetail.content || '').slice(-800),
+            }
+          }
+        } catch { /* 非关键路径，静默失败 */ }
+      }
     }
   } catch (error) {
     ElMessage.error(error?.message || '加载数据失败')
@@ -553,6 +571,66 @@ const silentSave = async () => {
   }
 }
 
+// ==================== 选中文本 AI 操作 ====================
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const selectionToolbar = ref({
+  show: false,
+  style: {} as any,
+  loading: false,
+  start: 0,
+  end: 0,
+  text: '',
+})
+
+const checkSelection = () => {
+  const el = textareaRef.value
+  if (!el) return
+  const start = el.selectionStart
+  const end = el.selectionEnd
+  if (start === end || start === undefined) {
+    selectionToolbar.value.show = false
+    return
+  }
+  const selectedText = el.value.substring(start, end).trim()
+  if (!selectedText || selectedText.length < 5) {
+    selectionToolbar.value.show = false
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  const lineHeight = 24
+  const linesBefore = el.value.substring(0, start).split('\n').length
+  const top = Math.min((linesBefore * lineHeight) - el.scrollTop + 40, rect.height - 50)
+  selectionToolbar.value = {
+    show: true,
+    style: { position: 'absolute', top: top + 'px', left: '50%', transform: 'translateX(-50%)', zIndex: 100 },
+    loading: false,
+    start, end, text: selectedText,
+  }
+}
+
+const aiRewrite = async (type: string) => {
+  const { text, start, end } = selectionToolbar.value
+  selectionToolbar.value.loading = true
+  selectionToolbar.value.show = false
+  const prompts: Record<string, string> = {
+    rewrite: `请改写以下内容，保持原意但用不同的表达方式，保持相同的风格和长度：\n\n${text}`,
+    expand: `请将以下内容扩写，增加更多细节和描写，使其更丰富生动：\n\n${text}`,
+    shrink: `请将以下内容精简，去除冗余，保留核心信息，缩短为原文的 50-70%：\n\n${text}`,
+    dialogue: `请将以下叙述改写为对话形式，加入角色的台词和动作描写：\n\n${text}`,
+  }
+  try {
+    const result = await api.post('/ai/generate', { prompt: prompts[type] || prompts.rewrite })
+    const newContent = result.content || result
+    const content = chapter.value.content || ''
+    chapter.value.content = content.substring(0, start) + newContent + content.substring(end)
+    ElMessage.success('AI 改写完成')
+  } catch (e: any) {
+    ElMessage.error(e?.message || 'AI 改写失败')
+  } finally {
+    selectionToolbar.value.loading = false
+  }
+}
+
 // Ctrl+S / Cmd+S 快捷键
 const handleKeydown = (e: KeyboardEvent) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 's') {
@@ -793,15 +871,44 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
       
       <!-- 编辑器主区域 -->
       <main class="editor-main" v-if="chapter">
+        <!-- 参考面板：上一章结尾 + 当前章 blueprint -->
+        <div class="ref-panel" v-if="(prevChapter || chapter.blueprint) && showRefPanel">
+          <div class="ref-panel-header">
+            <span>📝 写作参考</span>
+            <button class="btn-close-sm" @click="showRefPanel = false"><el-icon><Close /></el-icon></button>
+          </div>
+          <div class="ref-panel-body">
+            <div class="ref-section" v-if="chapter.blueprint">
+              <div class="ref-label">📋 本章规划</div>
+              <div class="ref-text">{{ chapter.blueprint }}</div>
+            </div>
+            <div class="ref-section" v-if="prevChapter">
+              <div class="ref-label">📖 上一章结尾（第{{ prevChapter.chapter_number }}章 {{ prevChapter.title }}）</div>
+              <div class="ref-text">...{{ prevChapter.ending }}</div>
+            </div>
+          </div>
+        </div>
         <!-- 编辑模式 -->
         <div v-if="!showPreview" class="editor-wrapper">
           <div class="editor-inner">
             <textarea
+              ref="textareaRef"
               v-model="chapter.content"
               class="editor-textarea"
-              placeholder="开始写作...&#10;&#10;提示：使用 AI 生成按钮可以快速生成内容"
+              placeholder="开始写作...&#10;&#10;提示：选中文本可使用 AI 局部操作"
               spellcheck="false"
+              @mouseup="checkSelection"
+              @keyup="checkSelection"
             ></textarea>
+            <!-- 选中文本 AI 工具栏 -->
+            <transition name="fade">
+              <div v-if="selectionToolbar.show" class="selection-toolbar" :style="selectionToolbar.style">
+                <button @click="aiRewrite('rewrite')" :disabled="selectionToolbar.loading">✏️ 改写</button>
+                <button @click="aiRewrite('expand')" :disabled="selectionToolbar.loading">📝 扩写</button>
+                <button @click="aiRewrite('shrink')" :disabled="selectionToolbar.loading">📎 缩写</button>
+                <button @click="aiRewrite('dialogue')" :disabled="selectionToolbar.loading">💬 对话化</button>
+              </div>
+            </transition>
           </div>
         </div>
         
@@ -1414,6 +1521,94 @@ $radius-lg: 12px;
 .editor-main {
   flex: 1;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.selection-toolbar {
+  display: flex;
+  gap: 4px;
+  background: #1a1a2e;
+  border-radius: 8px;
+  padding: 6px 10px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+
+  button {
+    background: none;
+    border: none;
+    color: #fff;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s;
+
+    &:hover { background: rgba(255,255,255,0.15); }
+    &:disabled { opacity: 0.5; cursor: not-allowed; }
+  }
+}
+
+.fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
+.ref-panel {
+  border-bottom: 1px solid #e8e8e8;
+  background: #fafbfc;
+  flex-shrink: 0;
+
+  .ref-panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #666;
+    border-bottom: 1px solid #f0f0f0;
+    cursor: pointer;
+
+    &:hover { background: #f0f2f5; }
+  }
+
+  .ref-panel-body {
+    padding: 10px 16px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .ref-section {
+    margin-bottom: 10px;
+    &:last-child { margin-bottom: 0; }
+  }
+
+  .ref-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #999;
+    margin-bottom: 4px;
+  }
+
+  .ref-text {
+    font-size: 13px;
+    color: #555;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    background: #fff;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid #f0f0f0;
+  }
+
+  .btn-close-sm {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: #999;
+    padding: 2px;
+    &:hover { color: #333; }
+  }
 }
 
 .editor-wrapper {
