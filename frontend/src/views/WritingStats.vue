@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/client'
 
@@ -32,7 +32,6 @@ const saveDailyGoal = () => {
   localStorage.setItem('daily_goal', String(dailyGoal.value))
 }
 
-todayProgress
 const todayProgress = computed(() => {
   if (!stats.value) return 0
   return Math.min(Math.round(stats.value.today_words / dailyGoal.value * 100), 100)
