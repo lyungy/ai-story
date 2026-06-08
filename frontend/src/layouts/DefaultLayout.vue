@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import PageBreadcrumb from '@/components/PageBreadcrumb.vue'
 import GlobalSearch from '@/components/GlobalSearch.vue'
@@ -8,11 +8,16 @@ const router = useRouter()
 const isCollapse = ref(false)
 const showSearch = ref(false)
 
-// 从路由中提取 projectId
-const getProjectId = (): number => {
-  const id = router.currentRoute.value.params.id || router.currentRoute.value.params.projectId
-  return Number(id) || 0
+// Ctrl+K / Cmd+K 全局快捷键
+const handleKeydown = (e: KeyboardEvent) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    e.preventDefault()
+    showSearch.value = !showSearch.value
+  }
+  if (e.key === 'Escape') showSearch.value = false
 }
+onMounted(() => document.addEventListener('keydown', handleKeydown))
+onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
 const handleSelect = (key: string) => {
   router.push(key)
@@ -39,9 +44,9 @@ const handleSelect = (key: string) => {
           <template #title>首页</template>
         </el-menu-item>
 
-        <el-menu-item v-if="getProjectId()" @click="showSearch = true">
+        <el-menu-item @click="showSearch = true">
           <el-icon><Search /></el-icon>
-          <template #title>搜索</template>
+          <template #title>搜索 <el-tag size="small" type="info" style="margin-left:4px">⌘K</el-tag></template>
         </el-menu-item>
         
         <el-menu-item index="/projects">
@@ -75,7 +80,7 @@ const handleSelect = (key: string) => {
     </el-main>
 
     <!-- 全局搜索 -->
-    <GlobalSearch v-model:visible="showSearch" :project-id="getProjectId()" />
+    <GlobalSearch v-model:visible="showSearch" />
   </el-container>
 </template>
 

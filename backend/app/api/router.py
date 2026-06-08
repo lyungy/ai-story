@@ -1,7 +1,7 @@
 """API路由"""
 from fastapi import APIRouter
 
-from app.api.endpoints import projects, chapters, ai, characters, worldbuilding, indices, consistency, export, templates, data_manage, workflow
+from app.api.endpoints import projects, chapters, ai, characters, worldbuilding, indices, consistency, export, templates, data_manage, workflow, search
 
 api_router = APIRouter()
 
@@ -17,6 +17,7 @@ api_router.include_router(templates.router, tags=["模板管理"])
 api_router.include_router(data_manage.router, tags=["数据管理"])
 api_router.include_router(workflow.router, tags=["工作流"])
 api_router.include_router(ai.router, prefix="/ai", tags=["AI服务"])
+api_router.include_router(search.router, tags=["全局搜索"])
 
 
 @api_router.get("/health")
