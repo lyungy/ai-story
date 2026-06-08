@@ -24,6 +24,16 @@ const goToProject = (id) => {
   router.push(`/projects/${id}`)
 }
 
+// 继续写作（跳转到最后编辑的章节）
+const resumeWriting = (project, event) => {
+  event.stopPropagation()
+  if (project.last_chapter) {
+    router.push(`/projects/${project.id}/chapters/${project.last_chapter.id}`)
+  } else {
+    router.push(`/projects/${project.id}/chapters/new`)
+  }
+}
+
 // 创建新小说
 const createProject = () => {
   router.push('/projects/new')
@@ -104,6 +114,14 @@ onMounted(loadProjects)
           <div class="project-meta">
             <span>🎯 {{ (project.target_word_count / 10000).toFixed(0) }}万字</span>
             <span>📅 {{ new Date(project.updated_at).toLocaleDateString() }}</span>
+          </div>
+          <div class="project-resume">
+            <el-button v-if="project.last_chapter" type="primary" size="small" @click="resumeWriting(project, $event)">
+              ✍️ 继续写 第{{ project.last_chapter.chapter_number }}章 {{ project.last_chapter.title }}
+            </el-button>
+            <el-button v-else type="primary" size="small" plain @click="resumeWriting(project, $event)">
+              ✍️ 开始写第一章
+            </el-button>
           </div>
         </el-card>
         
@@ -311,6 +329,13 @@ onMounted(loadProjects)
     justify-content: space-between;
     color: #909399;
     font-size: 13px;
+    margin-bottom: 12px;
+  }
+
+  .project-resume {
+    border-top: 1px solid #f0f0f0;
+    padding-top: 12px;
+    margin-top: 4px;
   }
 }
 

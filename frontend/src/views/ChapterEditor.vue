@@ -21,8 +21,37 @@ const prevChapter = ref<any>(null)  // 上一章（用于参考）
 const showRefPanel = ref(true)  // 参考面板折叠状态
 const characters = ref([])
 const foreshadowing = ref([])
+const foreshadowFilter = ref<'relevant' | 'all'>('relevant')
+
+// 过滤伏笔：本章相关 vs 全部
+const filteredForeshadowing = computed(() => {
+  if (foreshadowFilter.value === 'all') return foreshadowing.value
+  const chNum = chapter.value?.chapter_number
+  if (!chNum) return foreshadowing.value
+  return (foreshadowing.value as any[]).filter(f => {
+    // 埋设章节 = 当前章
+    if (f.setup_chapter_id === chapter.value?.id) return true
+    // 预计回收范围包含当前章号
+    if (f.expected_recycle) {
+      const rec = f.expected_recycle
+      // 支持格式："第5章" / "5" / "5-8" / "5,8,10"
+      if (rec.includes(String(chNum))) return true
+      const match = rec.match(/(\d+)\s*[-~]\s*(\d+)/)
+      if (match && chNum >= parseInt(match[1]) && chNum <= parseInt(match[2])) return true
+    }
+    return false
+  })
+})
 const worldbuilding = ref<any[]>([])
 const plotProgress = ref<any[]>([])  // 最近的情节进展
+
+// 角色详情抽屉
+const showCharDrawer = ref(false)
+const selectedChar = ref<any>(null)
+const openCharDrawer = (char: any) => {
+  selectedChar.value = char
+  showCharDrawer.value = true
+}
 const expandedCharId = ref<number | null>(null)  // 展开的角色 ID
 const templates = ref([])
 const loading = ref(true)
@@ -138,7 +167,8 @@ const handleSave = async () => {
         chapter_number: chapter.value.chapter_number,
         volume_number: chapter.value.volume_number,
         title: chapter.value.title,
-        content: chapter.value.content || ''
+        content: chapter.value.content || '',
+        blueprint: chapter.value.blueprint || ''
       })
       ElMessage.success('章节创建成功')
       router.replace(`/projects/${projectId}/chapters/${result.id}`)
@@ -147,7 +177,8 @@ const handleSave = async () => {
       await api.put(`/chapters/${chapterId}`, {
         title: chapter.value.title,
         content: chapter.value.content,
-        notes: chapter.value.notes || ''
+        notes: chapter.value.notes || '',
+        blueprint: chapter.value.blueprint || ''
       })
       lastSavedContent = chapter.value.content || ''
       isDirty = false
@@ -599,7 +630,8 @@ const silentSave = async () => {
     await api.put(`/chapters/${chapterId}`, {
       title: chapter.value.title,
       content: chapter.value.content,
-      notes: chapter.value.notes || ''
+      notes: chapter.value.notes || '',
+      blueprint: chapter.value.blueprint || ''
     })
     lastSavedContent = chapter.value.content || ''
     isDirty = false
@@ -652,6 +684,16 @@ const checkSelection = () => {
     style: { position: 'absolute', top: top + 'px', left: '50%', transform: 'translateX(-50%)', zIndex: 9999 },
     loading: false,
     start, end, text: selectedText,
+  }
+}
+
+// 渲染角色档案 Markdown
+const renderProfile = (profile: string) => {
+  if (!profile) return ''
+  try {
+    return marked.parse(profile, { breaks: true })
+  } catch {
+    return profile.replace(/\n/g, '<br>')
   }
 }
 
@@ -929,6 +971,22 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
         </div>
         
         <div class="sidebar-content">
+          <!-- 本章大纲 -->
+          <div class="section">
+            <div class="section-title">
+              <span class="icon">📋</span>
+              <span>本章大纲</span>
+              <button v-if="chapter?.blueprint" class="btn-clear-note" @click="chapter.blueprint = ''" title="清空">清空</button>
+            </div>
+            <textarea
+              v-if="chapter"
+              v-model="chapter.blueprint"
+              class="notes-textarea blueprint-textarea"
+              placeholder="本章大纲/要点/规划...（AI 生成章节时会作为参考）"
+              rows="5"
+            ></textarea>
+          </div>
+
           <!-- 角色卡片 -->
           <div class="素材-section">
             <div class="section-title">
@@ -936,7 +994,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
               <span>角色参考</span>
             </div>
             <div class="character-cards">
-              <div v-for="char in characters" :key="char.id" class="character-card">
+              <div v-for="char in characters" :key="char.id" class="character-card" @click="openCharDrawer(char)">
                 <div class="char-avatar" :style="{ background: `linear-gradient(135deg, ${getRoleColor(char.role_type)}, ${getRoleColor(char.role_type)}88)` }">
                   {{ char.name[0] }}
                 </div>
@@ -968,9 +1026,14 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
             <div class="section-title">
               <span class="icon">🔮</span>
               <span>伏笔提醒</span>
+              <el-radio-group v-model="foreshadowFilter" size="small" style="margin-left:auto">
+                <el-radio-button value="relevant">本章相关</el-radio-button>
+                <el-radio-button value="all">全部</el-radio-button>
+              </el-radio-group>
             </div>
+            <div v-if="filteredForeshadowing.length === 0" class="empty-hint-sm">暂无相关伏笔</div>
             <div class="foreshadowing-cards">
-              <div v-for="f in foreshadowing" :key="f.id" class="foreshadowing-card" :class="f.status">
+              <div v-for="f in filteredForeshadowing" :key="f.id" class="foreshadowing-card" :class="f.status">
                 <div class="fs-header">
                   <span class="fs-code">{{ f.code }}</span>
                   <span class="fs-status">{{ getFSStatus(f.status) }}</span>
@@ -1187,6 +1250,39 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
         <el-button type="primary" @click="confirmRewrite">✅ 确认替换</el-button>
       </template>
     </el-dialog>
+
+    <!-- 角色详情抽屉 -->
+    <el-drawer
+      v-model="showCharDrawer"
+      :title="selectedChar?.name"
+      direction="ltr"
+      size="400px"
+    >
+      <div v-if="selectedChar" class="char-drawer">
+        <div class="char-drawer-header">
+          <div class="char-drawer-avatar" :style="{ background: `linear-gradient(135deg, ${getRoleColor(selectedChar.role_type)}, ${getRoleColor(selectedChar.role_type)}88)` }">
+            {{ selectedChar.name[0] }}
+          </div>
+          <div class="char-drawer-meta">
+            <div class="char-drawer-name">{{ selectedChar.name }}</div>
+            <el-tag size="small">{{ selectedChar.role_type === 'main' ? '主角' : selectedChar.role_type === 'supporting' ? '配角' : '次要' }}</el-tag>
+          </div>
+        </div>
+        <div class="char-drawer-field" v-if="selectedChar.age">
+          <div class="field-label">年龄</div>
+          <div class="field-value">{{ selectedChar.age }}</div>
+        </div>
+        <div class="char-drawer-field" v-if="selectedChar.identity">
+          <div class="field-label">身份</div>
+          <div class="field-value">{{ selectedChar.identity }}</div>
+        </div>
+        <div class="char-drawer-field" v-if="selectedChar.profile">
+          <div class="field-label">完整档案</div>
+          <div class="field-value profile-content" v-html="renderProfile(selectedChar.profile)"></div>
+        </div>
+        <el-empty v-if="!selectedChar.age && !selectedChar.identity && !selectedChar.profile" description="暂无详细信息" />
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -1707,6 +1803,18 @@ $radius-lg: 12px;
   margin-top: 8px;
 }
 
+.empty-hint-sm {
+  text-align: center;
+  color: #ccc;
+  font-size: 13px;
+  padding: 16px 0;
+}
+
+.blueprint-textarea {
+  background: #f0f5ff !important;
+  border-color: #d6e4ff !important;
+}
+
 .notes-textarea {
   width: 100%;
   border: 1px solid #e8e8e8;
@@ -2125,5 +2233,77 @@ $radius-lg: 12px;
   font-weight: 600;
   color: #6366f1;
   margin-bottom: 10px;
+}
+
+.char-drawer {
+  padding: 0 4px;
+}
+
+.char-drawer-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.char-drawer-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.char-drawer-meta {
+  .char-drawer-name {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1a1a2e;
+    margin-bottom: 4px;
+  }
+}
+
+.char-drawer-field {
+  margin-bottom: 16px;
+
+  .field-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #999;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .field-value {
+    font-size: 14px;
+    line-height: 1.8;
+    color: #333;
+  }
+
+  .profile-content {
+    :deep(p) { margin: 0.5em 0; }
+    :deep(h1), :deep(h2), :deep(h3) { margin: 1em 0 0.3em; font-weight: 600; }
+    :deep(ul), :deep(ol) { padding-left: 1.5em; }
+    :deep(blockquote) {
+      border-left: 3px solid #667eea;
+      padding: 4px 12px;
+      margin: 0.5em 0;
+      background: #f8f9ff;
+      color: #666;
+    }
+    :deep(code) {
+      background: #f5f5f5;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-size: 13px;
+    }
+  }
 }
 </style>

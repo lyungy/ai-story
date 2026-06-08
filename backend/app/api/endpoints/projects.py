@@ -31,6 +31,17 @@ async def list_projects(db: AsyncSession = Depends(get_db)):
         for row in stats_result.all()
     }
 
+    # 批量查询每个项目最后编辑的章节
+    last_ch_result = await db.execute(
+        select(Chapter).where(
+            Chapter.id.in_(
+                select(func.max(Chapter.id))
+                .group_by(Chapter.project_id)
+            )
+        )
+    )
+    last_ch_map = {ch.project_id: ch for ch in last_ch_result.scalars().all()}
+
     return [
         {
             'id': p.id,
@@ -44,6 +55,11 @@ async def list_projects(db: AsyncSession = Depends(get_db)):
             'current_word_count': stats_map.get(p.id, {}).get('total_words', 0),
             'created_at': p.created_at,
             'updated_at': p.updated_at,
+            'last_chapter': ({
+                'id': last_ch_map[p.id].id,
+                'chapter_number': last_ch_map[p.id].chapter_number,
+                'title': last_ch_map[p.id].title,
+            } if p.id in last_ch_map else None),
         }
         for p in projects
     ]
