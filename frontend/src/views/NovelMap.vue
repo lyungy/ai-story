@@ -16,6 +16,25 @@ const characters = ref<any[]>([])
 const foreshadowing = ref<any[]>([])
 const worldItems = ref<any[]>([])
 
+// 缩放状态
+const scale = ref(1)
+const MIN_SCALE = 0.3
+const MAX_SCALE = 3
+const SCALE_STEP = 0.2
+
+const zoomIn = () => { scale.value = Math.min(scale.value + SCALE_STEP, MAX_SCALE) }
+const zoomOut = () => { scale.value = Math.max(scale.value - SCALE_STEP, MIN_SCALE) }
+const zoomReset = () => { scale.value = 1 }
+
+// 鼠标滚轮缩放
+const handleWheel = (e: WheelEvent) => {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault()
+    if (e.deltaY < 0) zoomIn()
+    else zoomOut()
+  }
+}
+
 // 初始化 mermaid
 mermaid.initialize({
   startOnLoad: false,
@@ -76,8 +95,6 @@ const buildStructureChart = (): string => {
   }
 
   let lines: string[] = ['flowchart TB']
-
-  // 根节点
   const name = project.value?.name || '小说'
   lines.push(`  root["📕 ${name}"]`)
 
@@ -95,7 +112,6 @@ const buildStructureChart = (): string => {
     })
   }
 
-  // 图例
   lines.push('')
   lines.push('  legend["⬜ 草稿　　🔵 写作中　　✅ 已完成"]')
   lines.push('  style legend fill:#fff,stroke:#eee,color:#999')
@@ -119,23 +135,19 @@ const buildCharactersChart = (): string => {
   }
 
   let lines: string[] = ['flowchart LR']
+  lines.push(`  root["👥 角色图谱"]`)
 
-  // 主角放最前面
   const sorted = [...characters.value].sort((a, b) => {
     const order = { main: 0, supporting: 1, minor: 2 }
     return (order[a.role_type] ?? 3) - (order[b.role_type] ?? 3)
   })
 
-  // 按 role_type 分组
   const groups = new Map<string, any[]>()
   sorted.forEach(c => {
     const rt = c.role_type || 'supporting'
     if (!groups.has(rt)) groups.set(rt, [])
     groups.get(rt)!.push(c)
   })
-
-  // 根节点
-  lines.push(`  root["👥 角色图谱"]`)
 
   for (const [rt, chars] of groups) {
     const groupId = `group_${rt}`
@@ -170,7 +182,6 @@ const buildForeshadowingChart = (): string => {
   let lines: string[] = ['flowchart LR']
   lines.push(`  root["🔮 伏笔线索"]`)
 
-  // 按状态分组
   const groups = new Map<string, any[]>()
   foreshadowing.value.forEach(f => {
     const st = f.status || 'active'
@@ -195,14 +206,14 @@ const buildForeshadowingChart = (): string => {
 }
 
 // ④ 世界观要素图（mindmap）
+// mermaid mindmap 用缩进表示层级，不支持 --> 和 :::
 const buildWorldChart = (): string => {
   if (!worldItems.value.length) return ''
 
   const name = project.value?.name || '小说'
   let lines: string[] = ['mindmap']
-  lines.push(`  root(("🌍 ${name}世界观"))`)
+  lines.push(`  root(("${name}世界观"))`)
 
-  // 按 category 分组
   const groups = new Map<string, any[]>()
   worldItems.value.forEach(w => {
     const cat = w.category || '其他'
@@ -211,14 +222,14 @@ const buildWorldChart = (): string => {
   })
 
   for (const [cat, items] of groups) {
-    const catId = `cat_${cat.replace(/\s/g, '')}`
-    lines.push(`  root:::catStyle --> ${catId}["${cat}"]`)
+    // 二级节点：分类
+    lines.push(`    ${cat}`)
 
     items.forEach(w => {
-      const wId = `wb${w.id}`
       const title = w.title || ''
       const marker = w.is_core ? '⭐' : ''
-      lines.push(`  ${catId} --> ${wId}["${marker} ${title}"]`)
+      // 三级节点：具体要素，用缩进
+      lines.push(`      ${marker} ${title}`)
     })
   }
 
@@ -248,7 +259,6 @@ const renderChart = async () => {
   }
 
   try {
-    // 清理旧内容
     container.innerHTML = ''
     const { svg } = await mermaid.render(`mermaid-${activeTab.value}-${Date.now()}`, code)
     container.innerHTML = svg
@@ -265,7 +275,10 @@ const renderChart = async () => {
   }
 }
 
-watch(activeTab, renderChart)
+watch(activeTab, () => {
+  scale.value = 1
+  renderChart()
+})
 
 onMounted(async () => {
   await loadData()
@@ -295,9 +308,28 @@ onMounted(async () => {
       </div>
     </div>
 
+    <!-- 缩放控件 -->
+    <div class="zoom-controls">
+      <el-button-group>
+        <el-button size="small" @click="zoomOut" :disabled="scale <= MIN_SCALE">
+          <el-icon><ZoomOut /></el-icon>
+        </el-button>
+        <el-button size="small" disabled class="zoom-value">{{ Math.round(scale * 100) }}%</el-button>
+        <el-button size="small" @click="zoomIn" :disabled="scale >= MAX_SCALE">
+          <el-icon><ZoomIn /></el-icon>
+        </el-button>
+        <el-button size="small" @click="zoomReset">
+          <el-icon><FullScreen /></el-icon> 重置
+        </el-button>
+      </el-button-group>
+      <span class="zoom-hint">Ctrl+滚轮缩放</span>
+    </div>
+
     <!-- 图表区域 -->
-    <div class="chart-area">
-      <div id="mermaid-container" class="mermaid-box"></div>
+    <div class="chart-area" @wheel="handleWheel">
+      <div class="chart-scroll" :style="{ transform: `scale(${scale})`, transformOrigin: 'top center' }">
+        <div id="mermaid-container" class="mermaid-box"></div>
+      </div>
     </div>
   </div>
 </template>
@@ -314,14 +346,13 @@ onMounted(async () => {
   align-items: center;
   gap: 16px;
   margin-bottom: 24px;
-
   h1 { margin: 0; font-size: 24px; }
 }
 
 .map-tabs {
   display: flex;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 
@@ -362,13 +393,38 @@ onMounted(async () => {
   }
 }
 
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  .zoom-value {
+    min-width: 60px;
+    text-align: center;
+    font-size: 13px;
+    color: #666;
+  }
+
+  .zoom-hint {
+    font-size: 12px;
+    color: #bbb;
+  }
+}
+
 .chart-area {
   background: #fff;
   border-radius: 16px;
   padding: 32px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.04);
   min-height: 400px;
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 75vh;
+}
+
+.chart-scroll {
+  transition: transform 0.15s ease;
+  min-width: fit-content;
 }
 
 .mermaid-box {
@@ -377,7 +433,7 @@ onMounted(async () => {
   min-height: 300px;
 
   :deep(svg) {
-    max-width: 100%;
+    max-width: none;
     height: auto;
   }
 }
