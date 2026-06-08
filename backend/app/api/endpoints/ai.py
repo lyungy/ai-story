@@ -700,13 +700,15 @@ async def stop_stream(task_id: str):
 
 class AIInitSuggestRequest(BaseModel):
     """项目创建向导 AI 建议请求（无需 project_id）"""
-    suggest_type: str = Field(..., description="建议类型: worldbuilding / character")
+    suggest_type: str = Field(..., description="建议类型: worldbuilding / character / outline")
     project_name: str = Field(..., description="小说名称")
     description: str = Field('', description="小说简介")
     genre: str = Field('都市', description="小说类型")
     hint: Optional[str] = Field(None, description="用户补充要求")
-    existing_world: Optional[list[dict]] = Field(None, description="已确认的世界观列表（character 类型用）")
+    existing_world: Optional[list[dict]] = Field(None, description="已确认的世界观列表")
+    existing_characters: Optional[list[dict]] = Field(None, description="已确认的角色列表")
     role_type: Optional[str] = Field('main', description="角色类型: main / supporting")
+    target_word_count: Optional[int] = Field(100000, description="目标字数（outline 类型用）")
 
 
 WIZARD_WORLD_PROMPT = """你是一位专业的小说世界观架构师。请根据以下小说信息，构建完整的世界观体系。
@@ -793,6 +795,43 @@ WIZARD_CHARACTER_PROMPT = """你是一位专业的小说角色设计师。请根
 3. profile 要有细节，便于后续写作引用
 4. 角色要有鲜明的特点和内在冲突"""
 
+WIZARD_OUTLINE_PROMPT = """你是一位专业的小说大纲设计师。请根据以下小说信息，设计全书章节大纲。
+
+小说信息：
+- 书名：{project_name}
+- 类型：{genre}
+- 目标字数：{target_word_count}字
+- 简介：{description}
+
+世界观设定：
+{world_summary}
+
+核心角色：
+{character_summary}
+
+{hint}
+
+请设计全书章节大纲，严格按以下JSON格式返回（不要返回其他内容）：
+```json
+{{
+  "chapters": [
+    {{
+      "chapter_number": 1,
+      "title": "章节标题",
+      "blueprint": "本章剧情概要（100-200字），包含核心事件、角色互动、情节推进"
+    }}
+  ]
+}}
+```
+
+要求：
+1. 根据目标字数合理规划章节数（每章 3000-5000 字）
+2. 第一章要抓人，设置悬念
+3. 每章有明确的核心事件和推进点
+4. 前后章节情节连贯，有因果关系
+5. 伏笔要提前规划埋设和回收章节
+6. 结尾要有高潮和余韵"""
+
 
 @router.post("/init-suggest")
 async def ai_init_suggest(request: AIInitSuggestRequest):
@@ -830,6 +869,33 @@ async def ai_init_suggest(request: AIInitSuggestRequest):
             role_type=request.role_type or 'main',
             hint=hint_text,
         )
+    elif request.suggest_type == "outline":
+        # 世界观摘要
+        if request.existing_world:
+            world_summary = "\n".join(
+                f"- [{w.get('category', '')}] {w.get('title', '')}: {(w.get('content', ''))[:150]}"
+                for w in request.existing_world
+            )
+        else:
+            world_summary = "暂无"
+        # 角色摘要
+        if request.existing_characters:
+            character_summary = "\n".join(
+                f"- {c.get('name', '')}（{c.get('identity', '')}）: {(c.get('profile', ''))[:100]}"
+                for c in request.existing_characters if c.get('name')
+            )
+        else:
+            character_summary = "暂无"
+
+        prompt = WIZARD_OUTLINE_PROMPT.format(
+            project_name=request.project_name,
+            genre=request.genre,
+            target_word_count=request.target_word_count or 100000,
+            description=request.description or '暂无简介',
+            world_summary=world_summary,
+            character_summary=character_summary,
+            hint=hint_text,
+        )
     else:
         raise HTTPException(status_code=400, detail=f"不支持的建议类型: {request.suggest_type}")
 
@@ -848,7 +914,7 @@ async def ai_init_suggest(request: AIInitSuggestRequest):
                 model_id=model_id,
                 messages=messages,
                 temperature=0.8,
-                max_tokens=4000,
+                max_tokens=8000 if request.suggest_type == 'outline' else 4000,
             ):
                 task = _running_tasks.get(task_id)
                 if task and task.cancelled():

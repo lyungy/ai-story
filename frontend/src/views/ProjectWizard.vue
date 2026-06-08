@@ -2,7 +2,7 @@
 import { ref, reactive, markRaw, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Edit, User, Check, Notebook, Loading, Plus, Delete } from '@element-plus/icons-vue'
+import { Edit, User, Check, Notebook, Loading, Plus, Delete, Document } from '@element-plus/icons-vue'
 import api from '@/api/client'
 import { initSuggestStream } from '@/api'
 import StreamOutput from '@/components/ai/StreamOutput.vue'
@@ -63,11 +63,22 @@ const streamRef = ref<InstanceType<typeof StreamOutput> | null>(null)
 let streamController: AbortController | null = null
 let pendingStreamType = ''
 
+// ==================== 大纲 ====================
+interface OutlineChapter {
+  chapter_number: number
+  title: string
+  blueprint: string
+}
+const outlineChapters = ref<OutlineChapter[]>([])
+const outlineLoading = ref(false)
+const outlineHint = ref('')
+
 // ==================== 步骤 ====================
 const steps = [
   { title: '基础信息', desc: '名称、简介、类型', icon: markRaw(Edit) },
   { title: '世界观设定', desc: '世界规则与背景', icon: markRaw(Notebook) },
   { title: '核心角色', desc: '主角与关键人物', icon: markRaw(User) },
+  { title: '章节大纲', desc: '全书章节规划', icon: markRaw(Document) },
   { title: '确认创建', desc: '检查并创建项目', icon: markRaw(Check) }
 ]
 
@@ -77,7 +88,7 @@ const nextStep = () => {
     ElMessage.warning('请填写小说名称')
     return
   }
-  if (currentStep.value < 3) currentStep.value++
+  if (currentStep.value < 4) currentStep.value++
 }
 const prevStep = () => { if (currentStep.value > 0) currentStep.value-- }
 
@@ -136,7 +147,7 @@ const handleStreamComplete = (content: string) => {
         ElMessage.success(`AI 已生成 ${worldItems.value.length} 条世界观，请审核`)
       }
       worldLoading.value = false
-    } else {
+    } else if (pendingStreamType.startsWith('character')) {
       const target = pendingStreamType === 'character_main' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
       target.name = data.name || target.name
       target.role_type = data.role_type || target.role_type
@@ -145,21 +156,70 @@ const handleStreamComplete = (content: string) => {
       target.profile = data.profile || target.profile
       ElMessage.success('AI 已填充角色信息，请审核修改')
       characterLoading.value = false
+    } else if (pendingStreamType === 'outline') {
+      const chapters = data.chapters || data
+      if (Array.isArray(chapters)) {
+        outlineChapters.value = chapters.map((c: any, i: number) => ({
+          chapter_number: c.chapter_number || i + 1,
+          title: c.title || '',
+          blueprint: c.blueprint || '',
+        }))
+        ElMessage.success(`AI 已生成 ${outlineChapters.value.length} 章大纲，请审核`)
+      }
+      outlineLoading.value = false
     }
   } catch {
     if (pendingStreamType === 'worldbuilding') {
       worldItems.value = [{ category: 'other', title: 'AI 生成内容（请手动整理）', content, is_core: true }]
       worldLoading.value = false
       ElMessage.warning('AI 返回格式异常，已填入原始内容')
-    } else {
+    } else if (pendingStreamType.startsWith('character')) {
       const target = pendingStreamType === 'character_main' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
       target.profile = content
       characterLoading.value = false
       ElMessage.warning('AI 返回格式异常，已填入原文')
+    } else if (pendingStreamType === 'outline') {
+      outlineChapters.value = [{ chapter_number: 1, title: 'AI 生成内容（请手动整理）', blueprint: content }]
+      outlineLoading.value = false
+      ElMessage.warning('AI 返回格式异常，已填入原始内容')
     }
   }
 }
 const handleStreamStop = () => streamController?.abort()
+
+// ==================== AI 大纲 ====================
+const generateOutline = () => {
+  outlineLoading.value = true
+  pendingStreamType = 'outline'
+  showStreamOutput.value = true
+  setTimeout(() => {
+    streamRef.value?.startStreaming()
+    streamController = initSuggestStream(
+      {
+        suggest_type: 'outline',
+        project_name: form.name,
+        description: form.description,
+        genre: form.genre,
+        hint: outlineHint.value || undefined,
+        target_word_count: form.target_word_count,
+        existing_world: worldItems.value.length > 0 ? worldItems.value : undefined,
+        existing_characters: [protagonistDraft, heroineDraft, villainDraft].filter(c => c.name.trim()).map(c => ({ name: c.name, identity: c.identity, profile: c.profile })),
+      },
+      {
+        onThinking: (t) => streamRef.value?.appendThinking(t),
+        onContent: (t) => streamRef.value?.appendContent(t),
+        onDone: () => streamRef.value?.setDone(),
+        onError: (m) => streamRef.value?.setError(m),
+      }
+    )
+  }, 100)
+}
+
+const addOutlineChapter = () => {
+  const next = outlineChapters.value.length > 0 ? Math.max(...outlineChapters.value.map(c => c.chapter_number)) + 1 : 1
+  outlineChapters.value.push({ chapter_number: next, title: '', blueprint: '' })
+}
+const removeOutlineChapter = (i: number) => { outlineChapters.value.splice(i, 1) }
 
 // ==================== 世界观操作 ====================
 const addWorldItem = () => { worldItems.value.push({ category: 'other', title: '', content: '', is_core: false }) }
@@ -198,6 +258,18 @@ const handleCreate = async () => {
         await api.post(`/projects/${project.id}/characters`, { name: char.name, role_type: char.role_type, age: char.age, identity: char.identity, profile: char.profile }).catch(() => {})
       }
     }
+    // 4. 批量创建章节（大纲）
+    for (const ch of outlineChapters.value) {
+      if (ch.title.trim()) {
+        await api.post(`/projects/${project.id}/chapters`, {
+          chapter_number: ch.chapter_number,
+          volume_number: 1,
+          title: ch.title,
+          content: '',
+          blueprint: ch.blueprint,
+        }).catch(() => {})
+      }
+    }
     ElMessage.success('项目创建成功！')
     router.push(`/projects/${project.id}`)
   } catch (e: any) {
@@ -210,6 +282,7 @@ const summaryText = computed(() => {
   if (worldItems.value.length) parts.push(`${worldItems.value.length} 条世界观`)
   const n = [protagonistDraft, heroineDraft, villainDraft].filter(c => c.name.trim()).length
   if (n) parts.push(`${n} 个角色`)
+  if (outlineChapters.value.length) parts.push(`${outlineChapters.value.length} 章大纲`)
   return parts.join(' · ')
 })
 </script>
@@ -446,8 +519,49 @@ const summaryText = computed(() => {
           </el-tabs>
         </div>
 
-        <!-- ==================== Step 4: 确认 ==================== -->
+        <!-- ==================== Step 4: 章节大纲 ==================== -->
         <div v-if="currentStep === 3" class="step-panel fade-in">
+          <div class="panel-title">
+            <span class="panel-icon">📋</span>
+            <div>
+              <h2>章节大纲</h2>
+              <p>AI 根据前面的信息生成全书章节规划，可选跳过</p>
+            </div>
+            <div class="panel-actions">
+              <el-input v-model="outlineHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 220px" />
+              <el-button type="primary" :loading="outlineLoading" @click="generateOutline" round>
+                🤖 AI 辅助生成
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 大纲列表 -->
+          <div class="outline-list">
+            <div v-for="(ch, i) in outlineChapters" :key="i" class="outline-card">
+              <div class="outline-header">
+                <span class="outline-num">第{{ ch.chapter_number }}章</span>
+                <el-input v-model="ch.title" placeholder="章节标题" size="small" style="flex: 1; margin: 0 12px" />
+                <el-button :icon="Delete" type="danger" text circle size="small" @click="removeOutlineChapter(i)" />
+              </div>
+              <el-input v-model="ch.blueprint" type="textarea" :rows="2" placeholder="剧情概要..." resize="vertical" />
+            </div>
+          </div>
+
+          <div class="outline-actions">
+            <el-button @click="addOutlineChapter" :icon="Plus" dashed>手动添加一章</el-button>
+            <el-button @click="outlineChapters = []" text type="info" v-if="outlineChapters.length > 0">清空大纲</el-button>
+          </div>
+
+          <div v-if="outlineLoading" class="ai-loading-bar">
+            <el-icon class="is-loading"><Loading /></el-icon>
+            <span>AI 正在设计章节大纲...</span>
+          </div>
+
+          <el-alert type="info" show-icon :closable="false" style="margin-top: 16px" title="此步骤可跳过，稍后可在章节管理中手动创建" />
+        </div>
+
+        <!-- ==================== Step 5: 确认 ==================== -->
+        <div v-if="currentStep === 4" class="step-panel fade-in">
           <div class="panel-title">
             <span class="panel-icon">✅</span>
             <div>
@@ -497,6 +611,17 @@ const summaryText = computed(() => {
                 <div v-if="!protagonistDraft.name && !heroineDraft.name && !villainDraft.name" class="empty-hint">未设置角色</div>
               </div>
             </div>
+
+            <!-- 大纲卡片 -->
+            <div class="confirm-card" v-if="outlineChapters.length > 0">
+              <div class="confirm-card-header">📋 章节大纲 <el-tag size="small" type="info">{{ outlineChapters.length }} 章</el-tag></div>
+              <div class="confirm-card-body">
+                <div v-for="ch in outlineChapters" :key="ch.chapter_number" class="outline-summary-item">
+                  <span class="outline-num">{{ ch.chapter_number }}</span>
+                  <span class="outline-title">{{ ch.title }}</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <el-alert type="info" show-icon :closable="false" style="margin-top: 20px" title="创建后可以随时在项目设置中修改这些设定" />
@@ -508,10 +633,10 @@ const summaryText = computed(() => {
         <el-button v-if="currentStep > 0" @click="prevStep" size="large">上一步</el-button>
         <div class="spacer"></div>
         <el-button @click="router.push('/')" size="large">取消</el-button>
-        <el-button v-if="currentStep < 3" type="primary" @click="nextStep" size="large" :disabled="currentStep === 0 && !form.name">
+        <el-button v-if="currentStep < 4" type="primary" @click="nextStep" size="large" :disabled="currentStep === 0 && !form.name">
           下一步
         </el-button>
-        <el-button v-if="currentStep === 3" type="primary" size="large" :loading="creating" @click="handleCreate" class="create-btn">
+        <el-button v-if="currentStep === 4" type="primary" size="large" :loading="creating" @click="handleCreate" class="create-btn">
           🚀 创建项目
         </el-button>
       </div>
@@ -785,6 +910,63 @@ const summaryText = computed(() => {
 }
 
 .tab-label { font-size: 15px; }
+
+// ==================== 大纲 ====================
+.outline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.outline-card {
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: #fafafa;
+  transition: all 0.2s;
+  &:hover { background: #f5f5f5; }
+
+  .outline-header {
+    display: flex;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .outline-num {
+    font-weight: 700;
+    color: #667eea;
+    font-size: 14px;
+    flex-shrink: 0;
+    width: 60px;
+  }
+}
+
+.outline-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.outline-summary-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f8f8f8;
+
+  &:last-child { border-bottom: none; }
+
+  .outline-num {
+    font-weight: 700;
+    color: #667eea;
+    font-size: 13px;
+    width: 50px;
+    flex-shrink: 0;
+  }
+  .outline-title {
+    font-size: 13px;
+    color: #333;
+  }
+}
 
 .char-panel {
   .char-toolbar {

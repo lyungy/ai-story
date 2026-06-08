@@ -196,13 +196,15 @@ export const aiApi = {
  */
 export function initSuggestStream(
   data: {
-    suggest_type: 'worldbuilding' | 'character'
+    suggest_type: 'worldbuilding' | 'character' | 'outline'
     project_name: string
     description?: string
     genre?: string
     hint?: string
     existing_world?: Array<{ category: string; title: string; content: string; is_core: boolean }>
+    existing_characters?: Array<{ name: string; identity: string; profile: string }>
     role_type?: string
+    target_word_count?: number
   },
   callbacks: StreamCallbacks
 ): AbortController {
