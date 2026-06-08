@@ -2,7 +2,7 @@
 import { ref, reactive, markRaw, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Edit, User, Check, Notebook, Loading } from '@element-plus/icons-vue'
+import { Edit, User, Check, Notebook, Loading, Plus, Delete } from '@element-plus/icons-vue'
 import api from '@/api/client'
 import { initSuggestStream } from '@/api'
 import StreamOutput from '@/components/ai/StreamOutput.vue'
@@ -18,7 +18,7 @@ const form = reactive({
   author: '',
   genre: '都市',
   target_word_count: 100000,
-  hint: '',  // 用户补充要求
+  hint: '',
 })
 
 const genres = ['都市', '玄幻', '科幻', '仙侠', '历史', '悬疑', '言情', '武侠', '游戏', '奇幻']
@@ -59,20 +59,19 @@ const activeCharacterTab = ref('protagonist')
 
 // ==================== 流式输出 ====================
 const showStreamOutput = ref(false)
-const promptData = ref({ system: '', user: '' })
 const streamRef = ref<InstanceType<typeof StreamOutput> | null>(null)
 let streamController: AbortController | null = null
-let pendingStreamType = '' // 'worldbuilding' | 'character_main' | 'character_heroine' | 'character_villain'
+let pendingStreamType = ''
 
 // ==================== 步骤 ====================
 const steps = [
-  { title: '基础信息', icon: markRaw(Edit) },
-  { title: '世界观设定', icon: markRaw(Notebook) },
-  { title: '核心角色', icon: markRaw(User) },
-  { title: '确认创建', icon: markRaw(Check) }
+  { title: '基础信息', desc: '名称、简介、类型', icon: markRaw(Edit) },
+  { title: '世界观设定', desc: '世界规则与背景', icon: markRaw(Notebook) },
+  { title: '核心角色', desc: '主角与关键人物', icon: markRaw(User) },
+  { title: '确认创建', desc: '检查并创建项目', icon: markRaw(Check) }
 ]
 
-// ==================== Step 导航 ====================
+// ==================== 导航 ====================
 const nextStep = () => {
   if (currentStep.value === 0 && !form.name) {
     ElMessage.warning('请填写小说名称')
@@ -80,68 +79,37 @@ const nextStep = () => {
   }
   if (currentStep.value < 3) currentStep.value++
 }
+const prevStep = () => { if (currentStep.value > 0) currentStep.value-- }
 
-const prevStep = () => {
-  if (currentStep.value > 0) currentStep.value--
-}
-
-// ==================== AI 生成世界观 ====================
+// ==================== AI 世界观 ====================
 const generateWorld = () => {
   worldLoading.value = true
-  worldItems.value = []
-
   pendingStreamType = 'worldbuilding'
   showStreamOutput.value = true
-
   setTimeout(() => {
     streamRef.value?.startStreaming()
     streamController = initSuggestStream(
-      {
-        suggest_type: 'worldbuilding',
-        project_name: form.name,
-        description: form.description,
-        genre: form.genre,
-        hint: worldHint.value || undefined,
-      },
-      {
-        onThinking: (text) => streamRef.value?.appendThinking(text),
-        onContent: (text) => streamRef.value?.appendContent(text),
-        onDone: () => streamRef.value?.setDone(),
-        onError: (msg) => streamRef.value?.setError(msg),
-      }
+      { suggest_type: 'worldbuilding', project_name: form.name, description: form.description, genre: form.genre, hint: worldHint.value || undefined },
+      { onThinking: (t) => streamRef.value?.appendThinking(t), onContent: (t) => streamRef.value?.appendContent(t), onDone: () => streamRef.value?.setDone(), onError: (m) => streamRef.value?.setError(m) }
     )
   }, 100)
 }
 
-// ==================== AI 生成角色 ====================
+// ==================== AI 角色 ====================
 const generateCharacter = (roleType: 'main' | 'supporting') => {
   characterLoading.value = true
   pendingStreamType = `character_${activeCharacterTab.value}`
   showStreamOutput.value = true
-
   setTimeout(() => {
     streamRef.value?.startStreaming()
     streamController = initSuggestStream(
-      {
-        suggest_type: 'character',
-        project_name: form.name,
-        description: form.description,
-        genre: form.genre,
-        hint: characterHint.value || undefined,
-        existing_world: worldItems.value.length > 0 ? worldItems.value : undefined,
-        role_type: roleType,
-      },
-      {
-        onThinking: (text) => streamRef.value?.appendThinking(text),
-        onContent: (text) => streamRef.value?.appendContent(text),
-        onDone: () => streamRef.value?.setDone(),
-        onError: (msg) => streamRef.value?.setError(msg),
-      }
+      { suggest_type: 'character', project_name: form.name, description: form.description, genre: form.genre, hint: characterHint.value || undefined, existing_world: worldItems.value.length > 0 ? worldItems.value : undefined, role_type: roleType },
+      { onThinking: (t) => streamRef.value?.appendThinking(t), onContent: (t) => streamRef.value?.appendContent(t), onDone: () => streamRef.value?.setDone(), onError: (m) => streamRef.value?.setError(m) }
     )
   }, 100)
 }
 
-// ==================== 流式完成处理 ====================
+// ==================== 流式完成 ====================
 const handleStreamComplete = (content: string) => {
   showStreamOutput.value = false
   try {
@@ -156,32 +124,20 @@ const handleStreamComplete = (content: string) => {
       else if (firstBracket === -1) start = firstBrace
       else start = Math.min(firstBrace, firstBracket)
       if (start !== -1) {
-        const lastBrace = jsonStr.lastIndexOf('}')
-        const lastBracket = jsonStr.lastIndexOf(']')
-        const end = Math.max(lastBrace, lastBracket)
+        const end = Math.max(jsonStr.lastIndexOf('}'), jsonStr.lastIndexOf(']'))
         if (end > start) jsonStr = jsonStr.substring(start, end + 1)
       }
     }
     const data = JSON.parse(jsonStr)
-
     if (pendingStreamType === 'worldbuilding') {
-      // 世界观：数组格式
       const items = data.world_items || data
       if (Array.isArray(items)) {
-        worldItems.value = items.map((w: any) => ({
-          category: w.category || 'other',
-          title: w.title || '未命名',
-          content: w.content || '',
-          is_core: w.is_core ?? false,
-        }))
+        worldItems.value = items.map((w: any) => ({ category: w.category || 'other', title: w.title || '未命名', content: w.content || '', is_core: w.is_core ?? false }))
         ElMessage.success(`AI 已生成 ${worldItems.value.length} 条世界观，请审核`)
       }
       worldLoading.value = false
     } else {
-      // 角色：填充对应的草稿对象
-      const target = pendingStreamType === 'character_main' ? protagonistDraft
-        : pendingStreamType === 'character_heroine' ? heroineDraft
-        : villainDraft
+      const target = pendingStreamType === 'character_main' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
       target.name = data.name || target.name
       target.role_type = data.role_type || target.role_type
       target.age = data.age || target.age
@@ -191,137 +147,124 @@ const handleStreamComplete = (content: string) => {
       characterLoading.value = false
     }
   } catch {
-    // JSON 解析失败，将原文填入
     if (pendingStreamType === 'worldbuilding') {
-      worldItems.value = [{
-        category: 'other',
-        title: 'AI 生成内容（请手动整理）',
-        content: content,
-        is_core: true,
-      }]
+      worldItems.value = [{ category: 'other', title: 'AI 生成内容（请手动整理）', content, is_core: true }]
       worldLoading.value = false
-      ElMessage.warning('AI 返回格式异常，已填入原始内容，请手动调整')
+      ElMessage.warning('AI 返回格式异常，已填入原始内容')
     } else {
-      // 角色解析失败，将原文填入 profile
-      const target = pendingStreamType === 'character_main' ? protagonistDraft
-        : pendingStreamType === 'character_heroine' ? heroineDraft
-        : villainDraft
+      const target = pendingStreamType === 'character_main' ? protagonistDraft : pendingStreamType === 'character_heroine' ? heroineDraft : villainDraft
       target.profile = content
       characterLoading.value = false
-      ElMessage.warning('AI 返回格式异常，已填入原文，请手动调整')
+      ElMessage.warning('AI 返回格式异常，已填入原文')
     }
   }
 }
-
 const handleStreamStop = () => streamController?.abort()
 
-// ==================== 世界观编辑 ====================
-const addWorldItem = () => {
-  worldItems.value.push({ category: 'other', title: '', content: '', is_core: false })
-}
-
-const removeWorldItem = (index: number) => {
-  worldItems.value.splice(index, 1)
-}
+// ==================== 世界观操作 ====================
+const addWorldItem = () => { worldItems.value.push({ category: 'other', title: '', content: '', is_core: false }) }
+const removeWorldItem = (i: number) => { worldItems.value.splice(i, 1) }
 
 const worldCategories = [
-  { value: 'basics', label: '基础设定' },
-  { value: 'rules', label: '核心规则' },
-  { value: 'society', label: '社会结构' },
-  { value: 'locations', label: '地点' },
-  { value: 'organizations', label: '组织' },
-  { value: 'items', label: '物品' },
-  { value: 'magic', label: '力量体系' },
-  { value: 'history', label: '历史' },
-  { value: 'races', label: '种族' },
-  { value: 'tech', label: '科技' },
-  { value: 'other', label: '其他' },
+  { value: 'basics', label: '基础设定', color: '#409eff' },
+  { value: 'rules', label: '核心规则', color: '#e6a23c' },
+  { value: 'society', label: '社会结构', color: '#67c23a' },
+  { value: 'locations', label: '地点', color: '#909399' },
+  { value: 'organizations', label: '组织', color: '#f56c6c' },
+  { value: 'items', label: '物品', color: '#b37feb' },
+  { value: 'magic', label: '力量体系', color: '#e6a23c' },
+  { value: 'history', label: '历史', color: '#909399' },
+  { value: 'races', label: '种族', color: '#67c23a' },
+  { value: 'tech', label: '科技', color: '#409eff' },
+  { value: 'other', label: '其他', color: '#c0c4cc' },
 ]
 
-// ==================== 创建项目 ====================
-const creating = ref(false)
+const getCategoryColor = (cat: string) => worldCategories.find(c => c.value === cat)?.color || '#c0c4cc'
+const getCategoryLabel = (cat: string) => worldCategories.find(c => c.value === cat)?.label || cat
 
+// ==================== 创建 ====================
+const creating = ref(false)
 const handleCreate = async () => {
   creating.value = true
   try {
-    // 1. 创建项目
-    const project = await api.post('/projects', {
-      name: form.name,
-      description: form.description,
-      author: form.author,
-      genre: form.genre,
-      target_word_count: form.target_word_count,
-    })
-
-    // 2. 批量创建世界观
+    const project = await api.post('/projects', { name: form.name, description: form.description, author: form.author, genre: form.genre, target_word_count: form.target_word_count })
     for (const item of worldItems.value) {
       if (item.title.trim()) {
-        await api.post(`/projects/${project.id}/worldbuilding`, {
-          category: item.category,
-          title: item.title,
-          content: item.content,
-          is_core: item.is_core,
-        }).catch(e => console.error('创建世界观失败:', e))
+        await api.post(`/projects/${project.id}/worldbuilding`, { category: item.category, title: item.title, content: item.content, is_core: item.is_core }).catch(() => {})
       }
     }
-
-    // 3. 创建角色
-    const chars = [protagonistDraft, heroineDraft, villainDraft]
-    for (const char of chars) {
+    for (const char of [protagonistDraft, heroineDraft, villainDraft]) {
       if (char.name.trim()) {
-        await api.post(`/projects/${project.id}/characters`, {
-          name: char.name,
-          role_type: char.role_type,
-          age: char.age,
-          identity: char.identity,
-          profile: char.profile,
-        }).catch(e => console.error('创建角色失败:', e))
+        await api.post(`/projects/${project.id}/characters`, { name: char.name, role_type: char.role_type, age: char.age, identity: char.identity, profile: char.profile }).catch(() => {})
       }
     }
-
     ElMessage.success('项目创建成功！')
     router.push(`/projects/${project.id}`)
-  } catch (error: any) {
-    ElMessage.error(error?.message || '创建失败，请重试')
-  } finally {
-    creating.value = false
-  }
-}
-
-// ==================== 工具函数 ====================
-const getCategoryLabel = (cat: string) => {
-  return worldCategories.find(c => c.value === cat)?.label || cat
+  } catch (e: any) {
+    ElMessage.error(e?.message || '创建失败')
+  } finally { creating.value = false }
 }
 
 const summaryText = computed(() => {
   const parts = [`${form.genre}类`]
   if (worldItems.value.length) parts.push(`${worldItems.value.length} 条世界观`)
-  const charCount = [protagonistDraft, heroineDraft, villainDraft].filter(c => c.name.trim()).length
-  if (charCount) parts.push(`${charCount} 个角色`)
+  const n = [protagonistDraft, heroineDraft, villainDraft].filter(c => c.name.trim()).length
+  if (n) parts.push(`${n} 个角色`)
   return parts.join(' · ')
 })
 </script>
 
 <template>
   <div class="wizard-page">
+    <!-- 背景装饰 -->
+    <div class="bg-decor bg-decor-1"></div>
+    <div class="bg-decor bg-decor-2"></div>
+
     <div class="wizard-container">
-      <h1>📚 创建新小说项目</h1>
-      <p class="subtitle">AI 辅助你一步步构建小说世界</p>
+      <!-- 标题 -->
+      <div class="wizard-header">
+        <div class="header-icon">✍️</div>
+        <h1>创建新小说</h1>
+        <p class="subtitle">AI 辅助你一步步构建完整的小说世界</p>
+      </div>
 
-      <!-- 步骤指示器 -->
-      <el-steps :active="currentStep" finish-status="success" class="steps">
-        <el-step v-for="(step, index) in steps" :key="index" :title="step.title" :icon="step.icon" />
-      </el-steps>
+      <!-- 步骤条 -->
+      <div class="steps-bar">
+        <div
+          v-for="(step, i) in steps"
+          :key="i"
+          class="step-item"
+          :class="{ active: currentStep === i, done: currentStep > i }"
+          @click="i < currentStep ? currentStep = i : null"
+        >
+          <div class="step-dot">
+            <el-icon v-if="currentStep > i" :size="16"><Check /></el-icon>
+            <span v-else>{{ i + 1 }}</span>
+          </div>
+          <div class="step-text">
+            <div class="step-title">{{ step.title }}</div>
+            <div class="step-desc">{{ step.desc }}</div>
+          </div>
+          <div v-if="i < steps.length - 1" class="step-line"></div>
+        </div>
+      </div>
 
+      <!-- 内容区 -->
       <div class="step-content">
-        <!-- ==================== Step 1: 基础信息 ==================== -->
-        <div v-if="currentStep === 0" class="step-panel">
-          <h2>📝 基础信息</h2>
-          <p class="hint">填写小说的基本信息，AI 将根据这些内容生成世界观和角色</p>
 
-          <el-form label-position="top">
+        <!-- ==================== Step 1: 基础信息 ==================== -->
+        <div v-if="currentStep === 0" class="step-panel fade-in">
+          <div class="panel-title">
+            <span class="panel-icon">📝</span>
+            <div>
+              <h2>基础信息</h2>
+              <p>填写小说的基本信息，后续步骤可调用 AI 辅助生成</p>
+            </div>
+          </div>
+
+          <el-form label-position="top" class="main-form">
             <el-form-item label="小说名称" required>
-              <el-input v-model="form.name" placeholder="例如：灭世程序员" size="large" />
+              <el-input v-model="form.name" placeholder="例如：灭世程序员、三体、斗破苍穹..." size="large" class="name-input" />
             </el-form-item>
 
             <el-form-item label="小说简介">
@@ -329,436 +272,684 @@ const summaryText = computed(() => {
                 v-model="form.description"
                 type="textarea"
                 :rows="4"
-                placeholder="简单描述你的故事背景、主线剧情、核心冲突...&#10;&#10;例如：一个普通程序员意外获得了改写现实代码的能力，在代码觉醒者与普通人之间的冲突中，他必须做出选择..."
+                placeholder="描述你的故事背景、主线剧情、核心冲突...&#10;&#10;写得越详细，AI 生成的世界观和角色越贴合你的想法"
               />
             </el-form-item>
 
-            <el-row :gutter="20">
-              <el-col :span="8">
-                <el-form-item label="作者">
-                  <el-input v-model="form.author" placeholder="你的笔名" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="小说类型">
-                  <el-select v-model="form.genre" style="width: 100%">
-                    <el-option v-for="g in genres" :key="g" :label="g" :value="g" />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="目标字数">
-                  <el-select v-model="form.target_word_count" style="width: 100%">
-                    <el-option v-for="wc in wordCounts" :key="wc.value" :label="wc.label" :value="wc.value" />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-            </el-row>
+            <div class="form-row">
+              <el-form-item label="作者">
+                <el-input v-model="form.author" placeholder="你的笔名" />
+              </el-form-item>
+              <el-form-item label="小说类型">
+                <el-select v-model="form.genre" style="width: 100%">
+                  <el-option v-for="g in genres" :key="g" :label="g" :value="g" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="目标字数">
+                <el-select v-model="form.target_word_count" style="width: 100%">
+                  <el-option v-for="wc in wordCounts" :key="wc.value" :label="wc.label" :value="wc.value" />
+                </el-select>
+              </el-form-item>
+            </div>
 
             <el-form-item label="对 AI 的补充要求（可选）">
-              <el-input
-                v-model="form.hint"
-                type="textarea"
-                :rows="2"
-                placeholder="例如：世界观要有修仙体系、主角是女性、故事发生在未来..."
-              />
+              <el-input v-model="form.hint" type="textarea" :rows="2" placeholder="例如：世界观要有修仙体系、主角是女性、故事发生在未来宇宙..." />
             </el-form-item>
           </el-form>
         </div>
 
-        <!-- ==================== Step 2: 世界观设定 ==================== -->
-        <div v-if="currentStep === 1" class="step-panel">
-          <div class="step-header">
+        <!-- ==================== Step 2: 世界观 ==================== -->
+        <div v-if="currentStep === 1" class="step-panel fade-in">
+          <div class="panel-title">
+            <span class="panel-icon">🌍</span>
             <div>
-              <h2>🌍 世界观设定</h2>
-              <p class="hint">手动填写世界观，或让 AI 辅助生成后再编辑调整</p>
+              <h2>世界观设定</h2>
+              <p>手动添加世界观条目，或让 AI 根据基础信息辅助生成</p>
             </div>
-            <div class="step-actions">
-              <el-input
-                v-model="worldHint"
-                placeholder="给 AI 的补充要求..."
-                clearable
-                style="width: 200px; margin-right: 10px"
-                size="small"
-              />
-              <el-button type="primary" size="small" :loading="worldLoading" @click="generateWorld">
-                🤖 AI 辅助生成
+            <div class="panel-actions">
+              <el-input v-model="worldHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 220px" />
+              <el-button type="primary" :loading="worldLoading" @click="generateWorld" round>
+                <span v-if="!worldLoading">🤖 AI 辅助生成</span>
+                <span v-else>生成中...</span>
               </el-button>
             </div>
           </div>
 
-          <!-- 世界观列表 -->
-          <div class="world-list">
+          <!-- 世界观卡片列表 -->
+          <transition-group name="card-list" tag="div" class="world-list">
             <div v-for="(item, index) in worldItems" :key="index" class="world-card">
-              <div class="world-card-header">
-                <el-select v-model="item.category" size="small" style="width: 120px">
-                  <el-option v-for="cat in worldCategories" :key="cat.value" :label="cat.label" :value="cat.value" />
-                </el-select>
-                <el-input v-model="item.title" placeholder="设定标题" size="small" style="flex: 1; margin: 0 10px" />
-                <el-switch v-model="item.is_core" active-text="核心" size="small" />
-                <el-button type="danger" text size="small" @click="removeWorldItem(index)" style="margin-left: 8px">
-                  🗑️
-                </el-button>
+              <div class="world-card-left" :style="{ borderColor: getCategoryColor(item.category) }">
+                <div class="world-card-header">
+                  <el-select v-model="item.category" size="small" style="width: 130px">
+                    <el-option v-for="cat in worldCategories" :key="cat.value" :label="cat.label" :value="cat.value">
+                      <span style="display:flex;align-items:center;gap:6px">
+                        <span :style="{ background: cat.color, width: '8px', height: '8px', borderRadius: '50%', display: 'inline-block' }"></span>
+                        {{ cat.label }}
+                      </span>
+                    </el-option>
+                  </el-select>
+                  <el-input v-model="item.title" placeholder="设定标题" size="small" style="flex: 1; margin: 0 12px" />
+                  <el-tag v-if="item.is_core" type="danger" size="small" effect="dark">核心</el-tag>
+                  <el-switch v-model="item.is_core" size="small" style="margin: 0 8px" />
+                  <el-button :icon="Delete" type="danger" text circle size="small" @click="removeWorldItem(index)" />
+                </div>
+                <el-input v-model="item.content" type="textarea" :rows="3" placeholder="设定内容..." resize="vertical" />
               </div>
-              <el-input
-                v-model="item.content"
-                type="textarea"
-                :rows="3"
-                placeholder="设定内容..."
-                class="world-content"
-              />
             </div>
-          </div>
+          </transition-group>
 
-          <!-- 手动添加按钮 -->
-          <el-button @click="addWorldItem" style="margin-top: 12px">
-            ✏️ 手动添加一条
+          <!-- 添加按钮 -->
+          <el-button class="add-world-btn" @click="addWorldItem" :icon="Plus" dashed>
+            手动添加一条世界观
           </el-button>
 
-          <!-- 加载中提示 -->
-          <div v-if="worldLoading" class="loading-hint">
-            <el-icon class="is-loading" :size="16"><Loading /></el-icon>
-            <span>AI 生成中，结果将追加到列表...</span>
-          </div>
+          <!-- AI 加载提示 -->
+          <transition name="fade">
+            <div v-if="worldLoading" class="ai-loading-bar">
+              <el-icon class="is-loading"><Loading /></el-icon>
+              <span>AI 正在构建世界观，结果将追加到列表...</span>
+            </div>
+          </transition>
         </div>
 
-        <!-- ==================== Step 3: 核心角色 ==================== -->
-        <div v-if="currentStep === 2" class="step-panel">
-          <div class="step-header">
+        <!-- ==================== Step 3: 角色 ==================== -->
+        <div v-if="currentStep === 2" class="step-panel fade-in">
+          <div class="panel-title">
+            <span class="panel-icon">👥</span>
             <div>
-              <h2>👥 核心角色</h2>
-              <p class="hint">手动填写角色信息，或让 AI 辅助生成后再编辑调整</p>
+              <h2>核心角色</h2>
+              <p>手动填写角色信息，或让 AI 根据小说设定辅助生成</p>
             </div>
           </div>
 
-          <el-tabs v-model="activeCharacterTab" class="character-tabs">
-            <!-- 主角 -->
-            <el-tab-pane label="🌟 主角" name="protagonist">
-              <div class="character-form">
+          <el-tabs v-model="activeCharacterTab" class="char-tabs">
+            <el-tab-pane name="protagonist">
+              <template #label>
+                <span class="tab-label">🌟 主角</span>
+              </template>
+              <div class="char-panel">
                 <div class="char-toolbar">
-                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 200px" />
-                  <el-button type="primary" size="small" :loading="characterLoading && pendingStreamType === 'character_main'" @click="generateCharacter('main')">
+                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_main'" @click="generateCharacter('main')" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
                 <el-form label-position="top">
-                  <el-row :gutter="20">
-                    <el-col :span="8">
-                      <el-form-item label="姓名"><el-input v-model="protagonistDraft.name" placeholder="主角姓名" /></el-form-item>
-                    </el-col>
-                    <el-col :span="8">
-                      <el-form-item label="年龄"><el-input v-model="protagonistDraft.age" placeholder="年龄" /></el-form-item>
-                    </el-col>
-                    <el-col :span="8">
-                      <el-form-item label="身份"><el-input v-model="protagonistDraft.identity" placeholder="身份/职业" /></el-form-item>
-                    </el-col>
-                  </el-row>
+                  <div class="form-row">
+                    <el-form-item label="姓名"><el-input v-model="protagonistDraft.name" placeholder="主角姓名" /></el-form-item>
+                    <el-form-item label="年龄"><el-input v-model="protagonistDraft.age" placeholder="年龄" /></el-form-item>
+                    <el-form-item label="身份"><el-input v-model="protagonistDraft.identity" placeholder="身份 / 职业" /></el-form-item>
+                  </div>
                   <el-form-item label="人物设定">
-                    <el-input v-model="protagonistDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
+                    <el-input v-model="protagonistDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点、口头禅..." />
                   </el-form-item>
                 </el-form>
-                <div v-if="characterLoading && pendingStreamType === 'character_main'" class="loading-hint">
-                  <el-icon class="is-loading" :size="16"><Loading /></el-icon>
-                  <span>AI 生成中，结果将填入表单...</span>
+                <div v-if="characterLoading && pendingStreamType === 'character_main'" class="ai-loading-bar">
+                  <el-icon class="is-loading"><Loading /></el-icon><span>AI 生成中...</span>
                 </div>
               </div>
             </el-tab-pane>
 
-            <!-- 女主 -->
-            <el-tab-pane label="💖 女主" name="heroine">
-              <div class="character-form">
+            <el-tab-pane name="heroine">
+              <template #label>
+                <span class="tab-label">💖 女主</span>
+              </template>
+              <div class="char-panel">
                 <div class="char-toolbar">
-                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 200px" />
-                  <el-button type="primary" size="small" :loading="characterLoading && pendingStreamType === 'character_heroine'" @click="generateCharacter('supporting')">
+                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_heroine'" @click="generateCharacter('supporting')" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
                 <el-form label-position="top">
-                  <el-row :gutter="20">
-                    <el-col :span="8">
-                      <el-form-item label="姓名"><el-input v-model="heroineDraft.name" placeholder="女主姓名" /></el-form-item>
-                    </el-col>
-                    <el-col :span="8">
-                      <el-form-item label="年龄"><el-input v-model="heroineDraft.age" placeholder="年龄" /></el-form-item>
-                    </el-col>
-                    <el-col :span="8">
-                      <el-form-item label="身份"><el-input v-model="heroineDraft.identity" placeholder="身份/职业" /></el-form-item>
-                    </el-col>
-                  </el-row>
+                  <div class="form-row">
+                    <el-form-item label="姓名"><el-input v-model="heroineDraft.name" placeholder="女主姓名" /></el-form-item>
+                    <el-form-item label="年龄"><el-input v-model="heroineDraft.age" placeholder="年龄" /></el-form-item>
+                    <el-form-item label="身份"><el-input v-model="heroineDraft.identity" placeholder="身份 / 职业" /></el-form-item>
+                  </div>
                   <el-form-item label="人物设定">
                     <el-input v-model="heroineDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
                   </el-form-item>
                 </el-form>
-                <div v-if="characterLoading && pendingStreamType === 'character_heroine'" class="loading-hint">
-                  <el-icon class="is-loading" :size="16"><Loading /></el-icon>
-                  <span>AI 生成中...</span>
+                <div v-if="characterLoading && pendingStreamType === 'character_heroine'" class="ai-loading-bar">
+                  <el-icon class="is-loading"><Loading /></el-icon><span>AI 生成中...</span>
                 </div>
               </div>
             </el-tab-pane>
 
-            <!-- 反派 -->
-            <el-tab-pane label="👹 反派" name="villain">
-              <div class="character-form">
+            <el-tab-pane name="villain">
+              <template #label>
+                <span class="tab-label">👹 反派</span>
+              </template>
+              <div class="char-panel">
                 <div class="char-toolbar">
-                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="width: 200px" />
-                  <el-button type="primary" size="small" :loading="characterLoading && pendingStreamType === 'character_villain'" @click="generateCharacter('supporting')">
+                  <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_villain'" @click="generateCharacter('supporting')" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
                 <el-form label-position="top">
-                  <el-row :gutter="20">
-                    <el-col :span="8">
-                      <el-form-item label="姓名"><el-input v-model="villainDraft.name" placeholder="反派姓名" /></el-form-item>
-                    </el-col>
-                    <el-col :span="8">
-                      <el-form-item label="年龄"><el-input v-model="villainDraft.age" placeholder="年龄" /></el-form-item>
-                    </el-col>
-                    <el-col :span="8">
-                      <el-form-item label="身份"><el-input v-model="villainDraft.identity" placeholder="身份/职业" /></el-form-item>
-                    </el-col>
-                  </el-row>
+                  <div class="form-row">
+                    <el-form-item label="姓名"><el-input v-model="villainDraft.name" placeholder="反派姓名" /></el-form-item>
+                    <el-form-item label="年龄"><el-input v-model="villainDraft.age" placeholder="年龄" /></el-form-item>
+                    <el-form-item label="身份"><el-input v-model="villainDraft.identity" placeholder="身份 / 职业" /></el-form-item>
+                  </div>
                   <el-form-item label="人物设定">
                     <el-input v-model="villainDraft.profile" type="textarea" :rows="6" placeholder="外貌、性格、背景故事、能力、弱点..." />
                   </el-form-item>
                 </el-form>
-                <div v-if="characterLoading && pendingStreamType === 'character_villain'" class="loading-hint">
-                  <el-icon class="is-loading" :size="16"><Loading /></el-icon>
-                  <span>AI 生成中...</span>
+                <div v-if="characterLoading && pendingStreamType === 'character_villain'" class="ai-loading-bar">
+                  <el-icon class="is-loading"><Loading /></el-icon><span>AI 生成中...</span>
                 </div>
               </div>
             </el-tab-pane>
           </el-tabs>
         </div>
 
-        <!-- ==================== Step 4: 确认创建 ==================== -->
-        <div v-if="currentStep === 3" class="step-panel">
-          <h2>✅ 确认创建</h2>
+        <!-- ==================== Step 4: 确认 ==================== -->
+        <div v-if="currentStep === 3" class="step-panel fade-in">
+          <div class="panel-title">
+            <span class="panel-icon">✅</span>
+            <div>
+              <h2>确认创建</h2>
+              <p>{{ summaryText }}</p>
+            </div>
+          </div>
 
-          <div class="summary">
-            <div class="summary-section">
-              <h3>📝 基础信息</h3>
-              <div class="summary-item"><span class="label">小说名称：</span><span class="value">{{ form.name }}</span></div>
-              <div class="summary-item"><span class="label">类型：</span><span class="value">{{ form.genre }}</span></div>
-              <div class="summary-item"><span class="label">目标字数：</span><span class="value">{{ (form.target_word_count / 10000).toFixed(0) }}万字</span></div>
-              <div class="summary-item" v-if="form.author"><span class="label">作者：</span><span class="value">{{ form.author }}</span></div>
-              <div class="summary-item" v-if="form.description"><span class="label">简介：</span><span class="value desc">{{ form.description }}</span></div>
+          <div class="confirm-grid">
+            <!-- 基础信息卡片 -->
+            <div class="confirm-card">
+              <div class="confirm-card-header">📝 基础信息</div>
+              <div class="confirm-card-body">
+                <div class="kv"><span class="k">名称</span><span class="v">{{ form.name }}</span></div>
+                <div class="kv"><span class="k">类型</span><span class="v"><el-tag size="small">{{ form.genre }}</el-tag></span></div>
+                <div class="kv"><span class="k">目标</span><span class="v">{{ (form.target_word_count / 10000).toFixed(0) }}万字</span></div>
+                <div class="kv" v-if="form.author"><span class="k">作者</span><span class="v">{{ form.author }}</span></div>
+                <div class="kv" v-if="form.description"><span class="k">简介</span><span class="v desc">{{ form.description }}</span></div>
+              </div>
             </div>
 
-            <el-divider />
-
-            <div class="summary-section" v-if="worldItems.length > 0">
-              <h3>🌍 世界观（{{ worldItems.length }} 条）</h3>
-              <div v-for="(item, i) in worldItems" :key="i" class="summary-world-item">
-                <el-tag size="small" :type="item.is_core ? 'danger' : 'info'">{{ getCategoryLabel(item.category) }}</el-tag>
-                <span class="world-title">{{ item.title }}</span>
+            <!-- 世界观卡片 -->
+            <div class="confirm-card" v-if="worldItems.length > 0">
+              <div class="confirm-card-header">🌍 世界观 <el-tag size="small" type="info">{{ worldItems.length }} 条</el-tag></div>
+              <div class="confirm-card-body">
+                <div v-for="(item, i) in worldItems" :key="i" class="world-summary-item">
+                  <span class="dot" :style="{ background: getCategoryColor(item.category) }"></span>
+                  <el-tag size="small" :type="item.is_core ? 'danger' : 'info'" effect="plain">{{ getCategoryLabel(item.category) }}</el-tag>
+                  <span class="title">{{ item.title }}</span>
+                </div>
               </div>
             </div>
 
-            <el-divider v-if="worldItems.length > 0" />
-
-            <div class="summary-section">
-              <h3>👥 角色</h3>
-              <div v-if="protagonistDraft.name" class="summary-item">
-                <span class="label">主角：</span>
-                <span class="value">{{ protagonistDraft.name }} - {{ protagonistDraft.identity }}</span>
-              </div>
-              <div v-if="heroineDraft.name" class="summary-item">
-                <span class="label">女主：</span>
-                <span class="value">{{ heroineDraft.name }} - {{ heroineDraft.identity }}</span>
-              </div>
-              <div v-if="villainDraft.name" class="summary-item">
-                <span class="label">反派：</span>
-                <span class="value">{{ villainDraft.name }} - {{ villainDraft.identity }}</span>
-              </div>
-              <div v-if="!protagonistDraft.name && !heroineDraft.name && !villainDraft.name" class="summary-item">
-                <span class="label">角色：</span><span class="value">未设置</span>
+            <!-- 角色卡片 -->
+            <div class="confirm-card">
+              <div class="confirm-card-header">👥 角色</div>
+              <div class="confirm-card-body">
+                <template v-for="(char, key) in [{ d: protagonistDraft, label: '主角', emoji: '🌟' }, { d: heroineDraft, label: '女主', emoji: '💖' }, { d: villainDraft, label: '反派', emoji: '👹' }]" :key="key">
+                  <div v-if="char.d.name" class="char-summary-item">
+                    <span class="char-avatar">{{ char.d.name[0] }}</span>
+                    <div class="char-info">
+                      <div class="char-name">{{ char.emoji }} {{ char.d.name }}</div>
+                      <div class="char-meta">{{ char.d.identity }} {{ char.d.age ? `· ${char.d.age}岁` : '' }}</div>
+                    </div>
+                  </div>
+                </template>
+                <div v-if="!protagonistDraft.name && !heroineDraft.name && !villainDraft.name" class="empty-hint">未设置角色</div>
               </div>
             </div>
           </div>
 
-          <el-alert type="info" show-icon :closable="false" title="创建后可以随时修改这些设定" />
+          <el-alert type="info" show-icon :closable="false" style="margin-top: 20px" title="创建后可以随时在项目设置中修改这些设定" />
         </div>
       </div>
 
-      <!-- 操作按钮 -->
-      <div class="wizard-actions">
-        <el-button v-if="currentStep > 0" @click="prevStep">← 上一步</el-button>
-        <div class="spacer" />
-        <el-button @click="router.push('/')">取消</el-button>
-        <el-button v-if="currentStep < 3" type="primary" @click="nextStep" :disabled="currentStep === 0 && !form.name">
-          下一步 →
+      <!-- 底部操作栏 -->
+      <div class="wizard-footer">
+        <el-button v-if="currentStep > 0" @click="prevStep" size="large">上一步</el-button>
+        <div class="spacer"></div>
+        <el-button @click="router.push('/')" size="large">取消</el-button>
+        <el-button v-if="currentStep < 3" type="primary" @click="nextStep" size="large" :disabled="currentStep === 0 && !form.name">
+          下一步
         </el-button>
-        <el-button v-if="currentStep === 3" type="success" size="large" :loading="creating" @click="handleCreate">
+        <el-button v-if="currentStep === 3" type="primary" size="large" :loading="creating" @click="handleCreate" class="create-btn">
           🚀 创建项目
         </el-button>
       </div>
     </div>
 
-    <!-- 流式输出弹窗 -->
-    <StreamOutput
-      ref="streamRef"
-      v-model:visible="showStreamOutput"
-      :title="pendingStreamType === 'worldbuilding' ? '🌍 AI 构建世界观' : '👤 AI 生成角色'"
-      @complete="handleStreamComplete"
-      @stop="handleStreamStop"
-    />
+    <StreamOutput ref="streamRef" v-model:visible="showStreamOutput" :title="pendingStreamType === 'worldbuilding' ? '🌍 AI 构建世界观' : '👤 AI 生成角色'" @complete="handleStreamComplete" @stop="handleStreamStop" />
   </div>
 </template>
 
 <style scoped lang="scss">
+// ==================== 页面 ====================
 .wizard-page {
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  padding: 40px 20px;
+  background: #f0f2f5;
+  padding: 40px 20px 80px;
+  position: relative;
+  overflow: hidden;
 }
 
+.bg-decor {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(120px);
+  opacity: 0.4;
+  pointer-events: none;
+}
+.bg-decor-1 {
+  width: 600px; height: 600px;
+  background: linear-gradient(135deg, #667eea, #764ba2);
+  top: -200px; right: -100px;
+}
+.bg-decor-2 {
+  width: 400px; height: 400px;
+  background: linear-gradient(135deg, #f093fb, #f5576c);
+  bottom: -100px; left: -100px;
+}
+
+// ==================== 容器 ====================
 .wizard-container {
-  max-width: 900px;
+  max-width: 880px;
   margin: 0 auto;
-  background: #fff;
-  border-radius: 16px;
-  padding: 40px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  position: relative;
+  z-index: 1;
+}
+
+// ==================== 头部 ====================
+.wizard-header {
+  text-align: center;
+  margin-bottom: 36px;
+
+  .header-icon {
+    font-size: 48px;
+    margin-bottom: 12px;
+  }
 
   h1 {
-    text-align: center;
-    margin: 0 0 8px 0;
-    font-size: 28px;
-    color: #303133;
+    margin: 0;
+    font-size: 32px;
+    font-weight: 700;
+    color: #1a1a2e;
+    letter-spacing: -0.5px;
   }
 
   .subtitle {
-    text-align: center;
-    color: #909399;
-    margin: 0 0 30px 0;
+    margin: 8px 0 0;
+    color: #8c8c8c;
+    font-size: 15px;
   }
 }
 
-.steps { margin-bottom: 40px; }
-
-.step-content { min-height: 400px; }
-
-.step-panel {
-  h2 { margin: 0 0 10px 0; color: #303133; }
-  .hint { color: #909399; margin-bottom: 20px; }
+// ==================== 步骤条 ====================
+.steps-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  margin-bottom: 32px;
+  padding: 24px 32px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
 }
 
-.step-header {
+.step-item {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  cursor: default;
+  padding: 0 20px;
 
-  .step-actions {
+  &:first-child { padding-left: 0; }
+
+  .step-dot {
+    width: 36px; height: 36px;
+    border-radius: 50%;
     display: flex;
     align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+    background: #f0f0f0;
+    color: #bbb;
+    transition: all 0.3s;
+    flex-shrink: 0;
+  }
+
+  .step-text {
+    .step-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #bbb;
+      transition: color 0.3s;
+    }
+    .step-desc {
+      font-size: 12px;
+      color: #ddd;
+      margin-top: 2px;
+      transition: color 0.3s;
+    }
+  }
+
+  .step-line {
+    position: absolute;
+    right: -20px;
+    top: 18px;
+    width: 40px;
+    height: 2px;
+    background: #eee;
+  }
+
+  &.active {
+    .step-dot {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+    }
+    .step-title { color: #1a1a2e; }
+    .step-desc { color: #8c8c8c; }
+  }
+
+  &.done {
+    cursor: pointer;
+    .step-dot {
+      background: #52c41a;
+      color: #fff;
+    }
+    .step-title { color: #52c41a; }
+    .step-desc { color: #aaa; }
+    .step-line { background: #52c41a; }
+  }
+}
+
+// ==================== 内容面板 ====================
+.step-content {
+  min-height: 480px;
+}
+
+.step-panel {
+  background: #fff;
+  border-radius: 16px;
+  padding: 32px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+
+.panel-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 28px;
+
+  .panel-icon {
+    font-size: 32px;
+    line-height: 1;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: #1a1a2e;
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: #8c8c8c;
+    font-size: 14px;
+  }
+
+  .panel-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     flex-shrink: 0;
   }
 }
 
-// 世界观卡片
+// ==================== 表单 ====================
+.main-form {
+  :deep(.el-form-item__label) {
+    font-weight: 600;
+    color: #333;
+  }
+}
+
+.name-input :deep(.el-input__wrapper) {
+  padding: 8px 16px;
+  font-size: 16px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 20px;
+}
+
+// ==================== 世界观卡片 ====================
 .world-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .world-card {
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  padding: 16px;
-  transition: box-shadow 0.2s;
+  .world-card-left {
+    border-left: 4px solid #409eff;
+    border-radius: 8px;
+    padding: 16px 20px;
+    background: #fafafa;
+    transition: all 0.2s;
 
-  &:hover { box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08); }
+    &:hover {
+      background: #f5f5f5;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+  }
 
   .world-card-header {
     display: flex;
     align-items: center;
     margin-bottom: 12px;
   }
+}
 
-  .world-content :deep(textarea) {
+.add-world-btn {
+  width: 100%;
+  margin-top: 16px;
+  border-style: dashed;
+  height: 48px;
+  font-size: 14px;
+  color: #8c8c8c;
+  &:hover { color: #667eea; border-color: #667eea; }
+}
+
+// ==================== 角色 Tabs ====================
+.char-tabs {
+  :deep(.el-tabs__header) {
+    margin-bottom: 24px;
+  }
+  :deep(.el-tabs__item) {
+    font-size: 15px;
+    padding: 0 24px;
+    height: 44px;
+    line-height: 44px;
+  }
+  :deep(.el-tabs__active-bar) {
+    height: 3px;
+    border-radius: 2px;
+  }
+}
+
+.tab-label { font-size: 15px; }
+
+.char-panel {
+  .char-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 24px;
+    padding: 16px 20px;
+    background: #f8f9ff;
+    border-radius: 10px;
+    border: 1px solid #e8eaff;
+  }
+}
+
+// ==================== AI 加载条 ====================
+.ai-loading-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px 20px;
+  background: linear-gradient(90deg, #ecf5ff, #f0f5ff);
+  border-radius: 10px;
+  border: 1px solid #d4e0ff;
+  color: #409eff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+// ==================== 确认页 ====================
+.confirm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.confirm-card {
+  border: 1px solid #f0f0f0;
+  border-radius: 12px;
+  overflow: hidden;
+
+  &:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .confirm-card-header {
+    padding: 14px 20px;
+    background: #fafafa;
+    font-weight: 600;
+    font-size: 15px;
+    color: #333;
+    border-bottom: 1px solid #f0f0f0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .confirm-card-body {
+    padding: 16px 20px;
+  }
+}
+
+.kv {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 10px;
+  line-height: 1.6;
+
+  .k {
+    width: 50px;
+    flex-shrink: 0;
+    color: #aaa;
+    font-size: 13px;
+  }
+  .v {
+    color: #333;
+    font-weight: 500;
+    font-size: 14px;
+  }
+  .v.desc {
+    font-weight: 400;
+    color: #666;
     font-size: 13px;
     line-height: 1.6;
   }
 }
 
-// 角色 Tabs
-.character-tabs {
-  :deep(.el-tabs__header) {
-    margin-bottom: 20px;
-  }
-}
-
-.character-form {
-  .char-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 20px;
-  }
-}
-
-// 加载 / 空状态
-.loading-state, .empty-state {
-  text-align: center;
-  padding: 60px 0;
-  color: #909399;
-
-  p { margin-top: 12px; }
-}
-
-.loading-hint {
+.world-summary-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
-  padding: 10px 16px;
-  background: #ecf5ff;
-  border-radius: 6px;
-  color: #409eff;
-  font-size: 13px;
+  margin-bottom: 8px;
+
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .title { font-size: 13px; color: #333; }
 }
 
-// 摘要
-.summary {
-  background: #f5f7fa;
-  padding: 24px;
-  border-radius: 8px;
-  margin-bottom: 20px;
-
-  .summary-section h3 {
-    margin: 0 0 12px 0;
-    color: #303133;
-    font-size: 15px;
-  }
-
-  .summary-item {
-    margin-bottom: 10px;
-    line-height: 1.6;
-
-    .label { color: #909399; margin-right: 8px; }
-    .value { color: #303133; font-weight: 500; }
-    .value.desc { font-weight: 400; font-size: 13px; color: #606266; }
-  }
-
-  .summary-world-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-
-    .world-title { font-size: 13px; color: #303133; }
-  }
-}
-
-.wizard-actions {
+.char-summary-item {
   display: flex;
   align-items: center;
-  margin-top: 30px;
-  padding-top: 20px;
-  border-top: 1px solid #ebeef5;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  .char-avatar {
+    width: 40px; height: 40px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+  .char-info {
+    .char-name { font-weight: 600; font-size: 14px; color: #333; }
+    .char-meta { font-size: 12px; color: #aaa; margin-top: 2px; }
+  }
+}
+
+.empty-hint {
+  color: #ccc;
+  font-size: 14px;
+  text-align: center;
+  padding: 20px;
+}
+
+// ==================== 底部 ====================
+.wizard-footer {
+  display: flex;
+  align-items: center;
+  margin-top: 24px;
+  padding: 20px 32px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
 
   .spacer { flex: 1; }
 }
+
+.create-btn {
+  background: linear-gradient(135deg, #52c41a, #389e0d) !important;
+  border: none !important;
+  box-shadow: 0 4px 12px rgba(82, 196, 26, 0.4);
+  font-weight: 600;
+  padding: 12px 32px !important;
+}
+
+// ==================== 动画 ====================
+.fade-in {
+  animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
+.card-list-enter-active { transition: all 0.3s ease; }
+.card-list-enter-from { opacity: 0; transform: translateY(-10px); }
 </style>
