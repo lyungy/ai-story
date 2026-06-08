@@ -233,8 +233,6 @@ async def check_consistency(
 
 
 class ContextBuildRequest(BaseModel):
-    provider: Optional[str] = None
-    model: Optional[str] = None
     chapter_id: Optional[int] = None
     context_types: list[str] = ["world_rules", "characters", "plot", "foreshadowing"]
 
