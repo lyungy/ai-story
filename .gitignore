@@ -39,5 +39,9 @@ Thumbs.db
 .env.local
 .env.*.local
 
-# Config
+# Config（保留 example 模板）
+config.yaml
 config.local.yaml
+
+# Data directory
+data/

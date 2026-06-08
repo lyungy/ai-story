@@ -1,0 +1,59 @@
+# ==================================================
+# 小说写作系统配置文件
+# ==================================================
+# 复制此文件为 config.yaml 并填写实际配置：
+#   cp config.yaml.example config.yaml
+#
+# config.yaml 包含敏感信息（API Key），已加入 .gitignore
+
+# ==================== LLM 配置 ====================
+llm:
+  thinking_level: medium   # 推理等级: off | minimal | low | medium | high | xhigh
+  temperature: 0.7         # 生成温度 (0.0 - 2.0)
+  default_provider: MiMo   # 默认 Provider 名称（对应 providers 中的 name）
+  default_model: mimo-v2.5-pro  # 默认模型 ID
+
+  # AI 提供商列表（支持多个，兼容 OpenAI API 格式）
+  providers:
+    - name: MiMo                    # Provider 名称（用于 default_provider 引用）
+      provider: openai              # API 类型（目前仅支持 openai 兼容格式）
+      api_key: your-api-key-here    # 🔴 替换为你的 API Key
+      base_url: https://api.example.com/v1  # 🔴 替换为 API 地址
+      models:
+        - id: mimo-v2.5-pro         # 模型 ID（用于 default_model 引用）
+          name: MiMo v2.5 Pro       # 模型显示名称
+          reasoning: true            # 是否支持推理/思考
+          input: ["text"]            # 输入类型: text / image
+          contextWindow: 1048576     # 上下文窗口大小（token）
+          maxTokens: 64000           # 单次最大输出 token
+
+    # 示例：添加其他 Provider
+    # - name: OpenAI
+    #   provider: openai
+    #   api_key: sk-xxx
+    #   base_url: https://api.openai.com/v1
+    #   models:
+    #     - id: gpt-4o
+    #       name: GPT-4o
+    #       reasoning: false
+    #       input: ["text", "image"]
+    #       contextWindow: 128000
+    #       maxTokens: 16384
+
+# ==================== 存储配置 ====================
+storage:
+  data_dir: ./data    # 数据存储目录（项目数据、模板、日志）
+
+# ==================== 服务器配置 ====================
+server:
+  host: 127.0.0.1     # 监听地址（0.0.0.0 允许外部访问）
+  port: 8080          # 后端 API 端口
+  debug: true         # 调试模式（true = 热重载）
+
+# ==================== 客户端配置 ====================
+client:
+  port: 5174          # 前端开发服务器端口
+
+# ==================== 日志配置 ====================
+logging:
+  level: INFO         # 日志级别: DEBUG | INFO | WARNING | ERROR
