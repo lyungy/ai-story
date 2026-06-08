@@ -112,6 +112,15 @@ const router = createRouter({
       }
     },
     {
+      path: '/projects/:id/novel-map',
+      name: 'NovelMap',
+      component: () => import('@/views/NovelMap.vue'),
+      meta: {
+        title: '小说地图',
+        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '小说地图' }]
+      }
+    },
+    {
       path: '/projects/:id/export',
       name: 'ExportProject',
       component: () => import('@/views/ExportProject.vue'),

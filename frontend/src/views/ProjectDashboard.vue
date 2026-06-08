@@ -218,6 +218,20 @@ onMounted(loadData)
         </div>
       </el-card>
     </div>
+
+    <!-- 快捷入口 -->
+    <div class="quick-links">
+      <div class="quick-link-card" @click="router.push(`/projects/${projectId}/novel-map`)">
+        <span class="ql-icon">🗺️</span>
+        <span class="ql-text">小说地图</span>
+        <span class="ql-desc">Mermaid 图表总览全貌</span>
+      </div>
+      <div class="quick-link-card" @click="router.push(`/projects/${projectId}/stats`)">
+        <span class="ql-icon">📊</span>
+        <span class="ql-text">写作统计</span>
+        <span class="ql-desc">字数趋势与成就</span>
+      </div>
+    </div>
     
     <!-- 主内容区 -->
     <div class="main-content">
@@ -630,5 +644,34 @@ onMounted(loadData)
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+.quick-links {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.quick-link-card {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 24px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #e8f4fd 100%);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 1px solid transparent;
+
+  &:hover {
+    border-color: #667eea;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(102,126,234,0.15);
+  }
+
+  .ql-icon { font-size: 28px; }
+  .ql-text { font-size: 16px; font-weight: 600; color: #1a1a2e; }
+  .ql-desc { font-size: 12px; color: #999; margin-left: auto; }
 }
 </style>
