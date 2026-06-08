@@ -172,6 +172,23 @@ def generate_txt(chapters) -> str:
     return "\n".join(lines)
 
 
+def generate_platform_txt(chapters) -> str:
+    """生成网文平台格式（起点/番茄等）"""
+    lines = []
+    for ch in sorted(chapters, key=lambda x: (x.volume_number, x.chapter_number)):
+        lines.append(f"第{ch.chapter_number}章 {ch.title or '未命名'}")
+        lines.append("")
+        if ch.content:
+            # 网文平台：段落间空行，首行不缩进
+            for para in ch.content.split('\n'):
+                para = para.strip()
+                if para:
+                    lines.append(para)
+                    lines.append("")
+        lines.append("")
+    return "\n".join(lines)
+
+
 @router.post("/projects/{project_id}/export")
 async def export_project(
     project_id: int,
@@ -234,6 +251,10 @@ async def export_project(
         elif request.format == "txt":
             content = generate_txt(chapters)
             filename = f"{project.name}.txt"
+            media_type = "text/plain; charset=utf-8"
+        elif request.format == "txt_platform":
+            content = generate_platform_txt(chapters)
+            filename = f"{project.name}_网文.txt"
             media_type = "text/plain; charset=utf-8"
         else:
             raise HTTPException(status_code=400, detail=f"不支持的格式: {request.format}")

@@ -9,6 +9,34 @@ const projectId = Number(route.params.id)
 const loading = ref(true)
 const stats = ref<any>(null)
 const project = ref<any>(null)
+const dailyGoal = ref(Number(localStorage.getItem('daily_goal') || 2000))
+
+const achievements = computed(() => {
+  if (!stats.value) return []
+  const s = stats.value
+  const list = []
+  if (s.total_words >= 1000) list.push({ icon: '✍️', title: '初出茅庐', desc: '累计 1,000 字' })
+  if (s.total_words >= 10000) list.push({ icon: '📝', title: '笔耕不辍', desc: '累计 10,000 字' })
+  if (s.total_words >= 50000) list.push({ icon: '📚', title: '著作等身', desc: '累计 50,000 字' })
+  if (s.total_words >= 100000) list.push({ icon: '🏆', title: '百万巨著', desc: '累计 100,000 字' })
+  if (s.total_chapters >= 5) list.push({ icon: '📖', title: '篇章初成', desc: '完成 5 章' })
+  if (s.total_chapters >= 20) list.push({ icon: '📕', title: '长篇巨制', desc: '完成 20 章' })
+  if (s.writing_streak >= 3) list.push({ icon: '🔥', title: '三天打鱼', desc: '连续写作 3 天' })
+  if (s.writing_streak >= 7) list.push({ icon: '⚡', title: '一周不断', desc: '连续写作 7 天' })
+  if (s.writing_streak >= 30) list.push({ icon: '💎', title: '铁杵磨针', desc: '连续写作 30 天' })
+  if (s.completed_chapters >= 1) list.push({ icon: '✅', title: '首章完成', desc: '完成第一个章节' })
+  return list
+})
+
+const saveDailyGoal = () => {
+  localStorage.setItem('daily_goal', String(dailyGoal.value))
+}
+
+todayProgress
+const todayProgress = computed(() => {
+  if (!stats.value) return 0
+  return Math.min(Math.round(stats.value.today_words / dailyGoal.value * 100), 100)
+})
 
 const loadData = async () => {
   loading.value = true
@@ -85,6 +113,19 @@ const maxDailyWords = () => {
         </div>
       </div>
 
+      <!-- 今日目标 -->
+      <div class="progress-section">
+        <div class="progress-header">
+          <span>🎯 今日目标</span>
+          <span>
+            {{ stats.today_words.toLocaleString() }} / 
+            <el-input-number v-model="dailyGoal" :min="500" :step="500" size="small" style="width: 100px" @change="saveDailyGoal" />
+            字
+          </span>
+        </div>
+        <el-progress :percentage="todayProgress" :stroke-width="16" :status="todayProgress >= 100 ? 'success' : ''" />
+      </div>
+
       <!-- 进度条 -->
       <div class="progress-section">
         <div class="progress-header">
@@ -115,6 +156,18 @@ const maxDailyWords = () => {
           </div>
         </div>
         <p class="chart-note">每章平均 {{ stats.avg_words_per_chapter.toLocaleString() }} 字</p>
+      </div>
+
+      <!-- 成就 -->
+      <div class="chart-section" v-if="achievements.length > 0">
+        <h3>🏅 写作成就</h3>
+        <div class="achievement-grid">
+          <div v-for="a in achievements" :key="a.title" class="achievement-card">
+            <div class="ach-icon">{{ a.icon }}</div>
+            <div class="ach-title">{{ a.title }}</div>
+            <div class="ach-desc">{{ a.desc }}</div>
+          </div>
+        </div>
       </div>
     </template>
   </div>
@@ -252,5 +305,23 @@ const maxDailyWords = () => {
   color: #aaa;
   font-size: 13px;
   margin: 0;
+}
+
+.achievement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.achievement-card {
+  text-align: center;
+  padding: 16px 12px;
+  background: #fafafa;
+  border-radius: 10px;
+  border: 1px solid #f0f0f0;
+
+  .ach-icon { font-size: 28px; margin-bottom: 6px; }
+  .ach-title { font-size: 13px; font-weight: 700; color: #333; }
+  .ach-desc { font-size: 11px; color: #999; margin-top: 2px; }
 }
 </style>

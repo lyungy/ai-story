@@ -23,9 +23,10 @@ const exportForm = ref({
 
 // 格式选项
 const formatOptions = [
-  { value: 'markdown', label: 'Markdown', desc: '适合阅读和编辑' },
-  { value: 'json', label: 'JSON', desc: '适合数据备份和导入' },
-  { value: 'txt', label: '纯文本', desc: '仅包含章节内容' }
+  { value: 'markdown', label: '📝 Markdown', desc: '适合阅读和编辑，保留格式标记' },
+  { value: 'txt', label: '📄 纯文本', desc: '仅章节标题和正文，无格式' },
+  { value: 'txt_platform', label: '📕 起点/番茄格式', desc: '章节标题+空行分隔，适合网文平台发布' },
+  { value: 'json', label: '💾 JSON 备份', desc: '完整数据备份，可重新导入' },
 ]
 
 // 加载章节列表
