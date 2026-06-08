@@ -2,6 +2,7 @@
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { marked } from 'marked'
 import api from '@/api/client'
 import { aiStream } from '@/api'
 import PromptEditor from '@/components/ai/PromptEditor.vue'
@@ -278,12 +279,27 @@ const handleStreamComplete = (content: string) => {
   }
 
   showStreamOutput.value = false
-  if (pendingStreamType === 'continue') {
-    chapter.value.content = (chapter.value.content || '') + '\n\n' + content
-  } else {
-    chapter.value.content = content
+
+  // 分离正文和创作笔记（以 --- + ## 创作笔记 为分隔）
+  let mainContent = content
+  let notes = ''
+  const noteMatch = content.match(/\n\n---\s*\n+##\s*创作笔记[\s\S]*$/)
+  if (noteMatch) {
+    mainContent = content.substring(0, noteMatch.index).trim()
+    notes = noteMatch[0].replace(/^\n*---\s*\n+##\s*创作笔记\s*\n*/, '').trim()
   }
-  ElMessage.success(`生成完成，共 ${content.length} 字`)
+
+  if (pendingStreamType === 'continue') {
+    chapter.value.content = (chapter.value.content || '') + '\n\n' + mainContent
+  } else {
+    chapter.value.content = mainContent
+  }
+  if (notes) {
+    chapter.value.notes = (chapter.value.notes || '') + '\n\n' + notes
+    ElMessage.success(`生成完成，正文 ${mainContent.length} 字，已自动提取创作笔记`)
+  } else {
+    ElMessage.success(`生成完成，共 ${mainContent.length} 字`)
+  }
   // 新建模式：跳转到编辑模式
   if (isCreateMode.value) {
     const cid = autoSaveIfCreate()
@@ -507,6 +523,17 @@ const wordCount = computed(() => {
 const readTime = computed(() => {
   const minutes = Math.ceil(wordCount.value / 500)
   return minutes < 1 ? '< 1' : minutes
+})
+
+// Markdown 渲染
+const renderedContent = computed(() => {
+  const md = chapter.value?.content || ''
+  if (!md) return ''
+  try {
+    return marked.parse(md, { breaks: true })
+  } catch {
+    return md.replace(/\n/g, '<br>')
+  }
 })
 
 // 获取角色颜色
@@ -938,7 +965,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
         <div v-else class="preview-wrapper">
           <article class="preview-content">
             <h1 class="preview-title">第{{ chapter.chapter_number }}章 {{ chapter.title }}</h1>
-            <div class="preview-text" v-html="chapter.content?.replace(/\n/g, '<br>')"></div>
+            <div class="preview-text markdown-body" v-html="renderedContent"></div>
           </article>
         </div>
       </main>
@@ -1735,6 +1762,62 @@ $radius-lg: 12px;
   line-height: 2;
   color: $text;
   font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', Georgia, serif;
+
+  // Markdown 渲染样式
+  :deep(h1), :deep(h2), :deep(h3) {
+    font-weight: 700;
+    margin: 1.5em 0 0.5em;
+    color: #1a1a2e;
+  }
+  :deep(h1) { font-size: 24px; border-bottom: 2px solid #eee; padding-bottom: 8px; }
+  :deep(h2) { font-size: 20px; }
+  :deep(h3) { font-size: 17px; }
+
+  :deep(p) {
+    margin: 0.8em 0;
+    text-indent: 2em;
+  }
+
+  :deep(blockquote) {
+    border-left: 4px solid #667eea;
+    padding: 8px 16px;
+    margin: 1em 0;
+    background: #f8f9ff;
+    color: #555;
+    font-style: italic;
+  }
+
+  :deep(code) {
+    background: #f5f5f5;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 14px;
+    color: #e6a23c;
+  }
+
+  :deep(pre) {
+    background: #1e1e2e;
+    color: #cdd6f4;
+    padding: 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 1em 0;
+    code { background: none; color: inherit; padding: 0; }
+  }
+
+  :deep(hr) {
+    border: none;
+    border-top: 1px solid #ddd;
+    margin: 2em 0;
+  }
+
+  :deep(ul), :deep(ol) {
+    padding-left: 2em;
+    margin: 0.5em 0;
+  }
+
+  :deep(strong) { font-weight: 700; color: #1a1a2e; }
+  :deep(em) { font-style: italic; }
 }
 
 // 生成状态提示
