@@ -17,6 +17,8 @@ const selectedModel = ref('')
 const checkTypes = ref(['character', 'plot', 'world', 'foreshadowing'])
 const checking = ref(false)
 const reportContent = ref('')
+const thinkingContent = ref('')
+const showThinking = ref(true)
 const progressMsg = ref('')
 
 // 章节范围
@@ -83,6 +85,7 @@ const loadChapters = async () => {
 const handleCheck = async () => {
   checking.value = true
   reportContent.value = ''
+  thinkingContent.value = ''
   progressMsg.value = '正在准备...'
 
   streamController = consistencyApi.checkStream(
@@ -95,6 +98,7 @@ const handleCheck = async () => {
     },
     {
       onProgress: (msg) => { progressMsg.value = msg },
+      onThinking: (text) => { thinkingContent.value += text },
       onContent: (text) => { reportContent.value += text },
       onDone: () => {
         checking.value = false
@@ -256,6 +260,17 @@ onMounted(() => {
           <p>{{ progressMsg }}</p>
         </div>
 
+        <!-- 思考过程 -->
+        <div v-if="thinkingContent" class="thinking-section">
+          <div class="thinking-header" @click="showThinking = !showThinking">
+            <span>💭 AI 思考过程</span>
+            <el-icon><component :is="showThinking ? 'ArrowUp' : 'ArrowDown'" /></el-icon>
+          </div>
+          <div v-show="showThinking" class="thinking-content">
+            {{ thinkingContent }}
+          </div>
+        </div>
+
         <!-- 流式报告 -->
         <div v-if="reportContent" class="report-content">
           <div class="report-markdown" v-html="renderedReport"></div>
@@ -328,6 +343,40 @@ onMounted(() => {
   p {
     margin-top: 12px;
     font-size: 14px;
+  }
+}
+
+.thinking-section {
+  margin-bottom: 16px;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  overflow: hidden;
+
+  .thinking-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    background: #fafafa;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: #666;
+    user-select: none;
+
+    &:hover { background: #f0f0f0; }
+  }
+
+  .thinking-content {
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #888;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 300px;
+    overflow-y: auto;
+    background: #fcfcfc;
   }
 }
 
