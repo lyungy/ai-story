@@ -12,6 +12,53 @@ const project = ref<any>(null)
 const chapters = ref<any[]>([])
 const loading = ref(false)
 
+// 搜索/筛选/排序
+const searchQuery = ref('')
+const statusFilter = ref('all')  // all | draft | completed
+const sortBy = ref('chapter_number')  // chapter_number | word_count | updated_at
+const sortOrder = ref<'asc' | 'desc'>('asc')
+const groupByVolume = ref(true)
+
+const filteredChapters = computed(() => {
+  let list = [...chapters.value]
+  // 搜索
+  if (searchQuery.value) {
+    const q = searchQuery.value.toLowerCase()
+    list = list.filter(c => (c.title || '').toLowerCase().includes(q) || String(c.chapter_number).includes(q))
+  }
+  // 状态筛选
+  if (statusFilter.value !== 'all') {
+    list = list.filter(c => c.status === statusFilter.value)
+  }
+  // 排序
+  list.sort((a, b) => {
+    let va = a[sortBy.value] || 0
+    let vb = b[sortBy.value] || 0
+    if (sortBy.value === 'updated_at') { va = new Date(va).getTime(); vb = new Date(vb).getTime() }
+    return sortOrder.value === 'asc' ? va - vb : vb - va
+  })
+  return list
+})
+
+const volumeGroups = computed(() => {
+  if (!groupByVolume.value) return null
+  const groups = new Map<number, any[]>()
+  for (const ch of filteredChapters.value) {
+    const vol = ch.volume_number || 1
+    if (!groups.has(vol)) groups.set(vol, [])
+    groups.get(vol)!.push(ch)
+  }
+  return groups
+})
+
+const toggleSort = (field: string) => {
+  if (sortBy.value === field) {
+    sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortBy.value = field
+    sortOrder.value = 'asc'
+  }
+}
 
 // 选择模式
 const selectMode = ref(false)
@@ -207,6 +254,32 @@ onMounted(loadData)
       </div>
     </div>
     
+    <!-- 搜索/筛选工具栏 -->
+    <div class="filter-toolbar">
+      <el-input v-model="searchQuery" placeholder="搜索章节标题..." clearable prefix-icon="Search" style="width: 240px" size="default" />
+      <div class="filter-group">
+        <el-radio-group v-model="statusFilter" size="default">
+          <el-radio-button value="all">全部</el-radio-button>
+          <el-radio-button value="draft">草稿</el-radio-button>
+          <el-radio-button value="completed">已完成</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="sort-group">
+        <el-button-group>
+          <el-button :type="sortBy === 'chapter_number' ? 'primary' : 'default'" @click="toggleSort('chapter_number')" size="default">
+            章节号 {{ sortBy === 'chapter_number' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
+          </el-button>
+          <el-button :type="sortBy === 'word_count' ? 'primary' : 'default'" @click="toggleSort('word_count')" size="default">
+            字数 {{ sortBy === 'word_count' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
+          </el-button>
+          <el-button :type="sortBy === 'updated_at' ? 'primary' : 'default'" @click="toggleSort('updated_at')" size="default">
+            更新 {{ sortBy === 'updated_at' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
+          </el-button>
+        </el-button-group>
+      </div>
+      <el-switch v-model="groupByVolume" active-text="按卷分组" size="default" />
+    </div>
+
     <!-- 选择模式提示栏 -->
     <div v-if="selectMode" class="select-toolbar">
       <div class="select-info">
@@ -246,10 +319,17 @@ onMounted(loadData)
     
     <!-- 章节列表 -->
     <div v-else class="chapters-content">
-      <div class="chapters-grid">
-        <div
-          v-for="chapter in chapters"
-          :key="chapter.id"
+      <!-- 按卷分组 -->
+      <template v-if="groupByVolume && volumeGroups">
+        <div v-for="[vol, volChapters] in volumeGroups" :key="vol" class="volume-group">
+          <div class="volume-header">
+            <span class="volume-title">📚 第{{ vol }}卷</span>
+            <span class="volume-meta">{{ volChapters.length }} 章 · {{ volChapters.reduce((s, c) => s + (c.word_count || 0), 0).toLocaleString() }} 字</span>
+          </div>
+          <div class="chapters-grid">
+            <div
+              v-for="chapter in volChapters"
+              :key="chapter.id"
           class="chapter-card"
           :class="{ 
             selected: selectedChapters.includes(chapter.id),
@@ -299,18 +379,48 @@ onMounted(loadData)
               删除
             </el-button>
           </div>
+          </div>
+          </div>
         </div>
-        
-        <!-- 添加新章节卡片 -->
-        <div 
-          v-if="!selectMode" 
-          class="chapter-card add-card" 
-          @click="handleQuickCreate"
-        >
-          <el-icon :size="48"><Plus /></el-icon>
-          <span>添加新章节</span>
+      </template>
+
+      <!-- 平铺列表 -->
+      <template v-else>
+        <div class="chapters-grid">
+          <div
+            v-for="chapter in filteredChapters"
+            :key="chapter.id"
+            class="chapter-card"
+            :class="{ selected: selectedChapters.includes(chapter.id), 'select-mode': selectMode }"
+            @click="editChapter(chapter)"
+          >
+            <div v-if="selectMode" class="card-checkbox" @click.stop="toggleSelect(chapter.id)">
+              <el-checkbox :model-value="selectedChapters.includes(chapter.id)" @change="toggleSelect(chapter.id)" />
+            </div>
+            <div class="chapter-header">
+              <div class="chapter-number">第{{ chapter.chapter_number }}章</div>
+              <el-tag :type="getStatusTag(chapter.status).type" size="small">{{ getStatusTag(chapter.status).label }}</el-tag>
+            </div>
+            <h3 class="chapter-title">{{ chapter.title || '未命名章节' }}</h3>
+            <div class="chapter-meta">
+              <span class="meta-item"><el-icon><Document /></el-icon> {{ (chapter.word_count || 0).toLocaleString() }} 字</span>
+              <span class="meta-item" v-if="chapter.created_at"><el-icon><Calendar /></el-icon> {{ new Date(chapter.created_at).toLocaleDateString() }}</span>
+            </div>
+            <div class="chapter-actions">
+              <el-button link type="primary" @click.stop="editChapter(chapter)"><el-icon><Edit /></el-icon> 编辑</el-button>
+              <el-button link type="danger" @click.stop="handleDelete(chapter, $event)"><el-icon><Delete /></el-icon> 删除</el-button>
+            </div>
+          </div>
+          <div v-if="!selectMode" class="chapter-card add-card" @click="handleQuickCreate">
+            <el-icon :size="48"><Plus /></el-icon>
+            <span>添加新章节</span>
+          </div>
         </div>
-      </div>
+      </template>
+
+      <el-empty v-if="filteredChapters.length === 0 && chapters.length > 0" description="没有匹配的章节">
+        <el-button @click="searchQuery = ''; statusFilter = 'all'">清除筛选</el-button>
+      </el-empty>
     </div>
     
 
@@ -321,6 +431,42 @@ onMounted(loadData)
 .chapter-list-page {
   max-width: 1200px;
   margin: 0 auto;
+}
+
+.filter-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  background: #fff;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+
+  .sort-group { margin-left: auto; }
+}
+
+.volume-group {
+  margin-bottom: 24px;
+
+  .volume-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    margin-bottom: 12px;
+    border-bottom: 2px solid #f0f0f0;
+
+    .volume-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #1a1a2e;
+    }
+    .volume-meta {
+      font-size: 13px;
+      color: #aaa;
+    }
+  }
 }
 
 .page-nav {
