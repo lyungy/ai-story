@@ -31,13 +31,20 @@ async def list_projects(db: AsyncSession = Depends(get_db)):
         for row in stats_result.all()
     }
 
-    # 批量查询每个项目最后编辑的章节
+    # 批量查询每个项目最后编辑的章节（按 updated_at 取最新）
+    last_ch_subq = (
+        select(
+            Chapter.project_id,
+            func.max(Chapter.updated_at).label('max_updated')
+        )
+        .group_by(Chapter.project_id)
+        .subquery()
+    )
     last_ch_result = await db.execute(
-        select(Chapter).where(
-            Chapter.id.in_(
-                select(func.max(Chapter.id))
-                .group_by(Chapter.project_id)
-            )
+        select(Chapter).join(
+            last_ch_subq,
+            (Chapter.project_id == last_ch_subq.c.project_id) &
+            (Chapter.updated_at == last_ch_subq.c.max_updated)
         )
     )
     last_ch_map = {ch.project_id: ch for ch in last_ch_result.scalars().all()}

@@ -25,8 +25,7 @@ const goToProject = (id) => {
 }
 
 // 继续写作（跳转到最后编辑的章节）
-const resumeWriting = (project, event) => {
-  event.stopPropagation()
+const resumeWriting = (project) => {
   if (project.last_chapter) {
     router.push(`/projects/${project.id}/chapters/${project.last_chapter.id}`)
   } else {
@@ -116,10 +115,10 @@ onMounted(loadProjects)
             <span>📅 {{ new Date(project.updated_at).toLocaleDateString() }}</span>
           </div>
           <div class="project-resume">
-            <el-button v-if="project.last_chapter" type="primary" size="small" @click="resumeWriting(project, $event)">
+            <el-button v-if="project.last_chapter" type="primary" size="small" @click.stop="resumeWriting(project, $event)">
               ✍️ 继续写 第{{ project.last_chapter.chapter_number }}章 {{ project.last_chapter.title }}
             </el-button>
-            <el-button v-else type="primary" size="small" plain @click="resumeWriting(project, $event)">
+            <el-button v-else type="primary" size="small" plain @click.stop="resumeWriting(project, $event)">
               ✍️ 开始写第一章
             </el-button>
           </div>

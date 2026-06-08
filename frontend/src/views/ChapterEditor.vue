@@ -34,10 +34,12 @@ const filteredForeshadowing = computed(() => {
     // 预计回收范围包含当前章号
     if (f.expected_recycle) {
       const rec = f.expected_recycle
-      // 支持格式："第5章" / "5" / "5-8" / "5,8,10"
-      if (rec.includes(String(chNum))) return true
-      const match = rec.match(/(\d+)\s*[-~]\s*(\d+)/)
-      if (match && chNum >= parseInt(match[1]) && chNum <= parseInt(match[2])) return true
+      // 提取所有数字，精确匹配章号
+      const nums = rec.match(/\d+/g)?.map(Number) || []
+      if (nums.includes(chNum)) return true
+      // 范围匹配：5-8、5~8
+      const rangeMatch = rec.match(/(\d+)\s*[-~]\s*(\d+)/)
+      if (rangeMatch && chNum >= parseInt(rangeMatch[1]) && chNum <= parseInt(rangeMatch[2])) return true
     }
     return false
   })
