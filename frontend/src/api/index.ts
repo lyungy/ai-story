@@ -76,6 +76,55 @@ export const volumeSummaryApi = {
 // 一致性检查API
 export const consistencyApi = {
   check: (projectId: number, data: any) => api.post(`/projects/${projectId}/consistency-check`, data),
+  checkStream: (
+    projectId: number,
+    data: any,
+    callbacks: { onProgress?: (msg: string) => void; onContent?: (text: string) => void; onThinking?: (text: string) => void; onError?: (msg: string) => void; onDone?: () => void }
+  ): AbortController => {
+    const controller = new AbortController()
+    ;(async () => {
+      try {
+        const baseURL = api.defaults.baseURL || ''
+        const resp = await fetch(`${baseURL}/projects/${projectId}/consistency-check`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+          signal: controller.signal,
+        })
+        if (!resp.ok) {
+          const text = await resp.text()
+          callbacks.onError?.(`请求失败: ${resp.status} ${text}`)
+          return
+        }
+        const reader = resp.body!.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              try {
+                const payload = JSON.parse(line.slice(6))
+                if (payload.type === 'progress') callbacks.onProgress?.(payload.content)
+                else if (payload.type === 'content') callbacks.onContent?.(payload.content)
+                else if (payload.type === 'thinking') callbacks.onThinking?.(payload.content)
+                else if (payload.type === 'error') callbacks.onError?.(payload.content)
+                else if (payload.type === 'done') { callbacks.onDone?.(); return }
+              } catch {}
+            }
+          }
+        }
+        callbacks.onDone?.()
+      } catch (err: any) {
+        if (err.name !== 'AbortError') callbacks.onError?.(err.message || '连接异常')
+      }
+    })()
+    return controller
+  },
 }
 
 // 上下文构建API
