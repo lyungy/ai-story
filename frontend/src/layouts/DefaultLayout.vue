@@ -51,7 +51,7 @@ const handleSelect = (key: string) => {
         
         <el-menu-item index="/projects">
           <el-icon><Folder /></el-icon>
-          <template #title>项目管理</template>
+          <template #title>小说管理</template>
         </el-menu-item>
         
         <el-menu-item index="/templates">

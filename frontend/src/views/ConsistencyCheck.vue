@@ -64,7 +64,7 @@ const handleCheck = async () => {
   }
 }
 
-// 返回项目
+// 返回小说
 const goBack = () => {
   router.push(`/projects/${projectId}`)
 }
@@ -78,7 +78,7 @@ onMounted(loadProviders)
       <div class="header-left">
         <el-button @click="goBack">
           <el-icon><ArrowLeft /></el-icon>
-          返回项目
+          返回小说
         </el-button>
         <h2>一致性检查</h2>
       </div>

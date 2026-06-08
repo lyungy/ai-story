@@ -207,7 +207,7 @@ onMounted(loadData)
     <!-- 顶部导航 -->
     <div class="page-nav">
       <el-breadcrumb>
-        <el-breadcrumb-item :to="{ path: '/projects' }">项目管理</el-breadcrumb-item>
+        <el-breadcrumb-item :to="{ path: '/projects' }">小说管理</el-breadcrumb-item>
         <el-breadcrumb-item :to="{ path: `/projects/${projectId}` }">{{ project?.name }}</el-breadcrumb-item>
         <el-breadcrumb-item>世界观设定</el-breadcrumb-item>
       </el-breadcrumb>
@@ -223,7 +223,7 @@ onMounted(loadData)
       <div class="header-right">
         <el-button @click="router.push(`/projects/${projectId}`)">
           <el-icon><Back /></el-icon>
-          返回项目
+          返回小说
         </el-button>
         <el-button type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>

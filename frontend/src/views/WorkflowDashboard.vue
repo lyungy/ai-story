@@ -64,7 +64,7 @@ onMounted(loadWorkflow)
           <el-icon><ArrowLeft /></el-icon>
           返回
         </el-button>
-        <h1>{{ workflow?.project_name || '项目工作台' }}</h1>
+        <h1>{{ workflow?.project_name || '小说工作台' }}</h1>
       </div>
       <div class="header-right">
         <el-button @click="router.push(`/projects/${projectId}/export`)">

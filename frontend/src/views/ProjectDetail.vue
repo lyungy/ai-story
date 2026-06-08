@@ -53,7 +53,7 @@ onMounted(loadProject)
     <!-- 顶部导航 -->
     <div class="page-nav">
       <el-breadcrumb>
-        <el-breadcrumb-item :to="{ path: '/projects' }">项目管理</el-breadcrumb-item>
+        <el-breadcrumb-item :to="{ path: '/projects' }">小说管理</el-breadcrumb-item>
         <el-breadcrumb-item>{{ project?.name || '项目详情' }}</el-breadcrumb-item>
       </el-breadcrumb>
     </div>

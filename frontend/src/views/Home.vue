@@ -19,12 +19,12 @@ const loadProjects = async () => {
   }
 }
 
-// 跳转到项目工作台
+// 跳转到小说工作台
 const goToProject = (id) => {
   router.push(`/projects/${id}`)
 }
 
-// 创建新项目
+// 创建新小说
 const createProject = () => {
   router.push('/projects/new')
 }
@@ -80,7 +80,7 @@ onMounted(loadProjects)
     <!-- 最近项目 -->
     <div class="recent-section" v-if="projects.length > 0">
       <div class="section-header">
-        <h2>📖 最近的项目</h2>
+        <h2>📖 最近的小说</h2>
         <el-button text @click="router.push('/projects')">
           查看全部 →
         </el-button>
@@ -107,7 +107,7 @@ onMounted(loadProjects)
           </div>
         </el-card>
         
-        <!-- 创建新项目卡片 -->
+        <!-- 创建新小说卡片 -->
         <el-card 
           class="project-card create-card"
           shadow="hover"
@@ -115,7 +115,7 @@ onMounted(loadProjects)
         >
           <div class="create-content">
             <el-icon :size="48"><Plus /></el-icon>
-            <span>创建新项目</span>
+            <span>创建新小说</span>
           </div>
         </el-card>
       </div>
@@ -126,7 +126,7 @@ onMounted(loadProjects)
       <el-empty description="还没有项目，开始你的第一部小说吧！">
         <el-button type="primary" size="large" @click="createProject">
           <el-icon><Plus /></el-icon>
-          创建第一个项目
+          创建第一个小说
         </el-button>
       </el-empty>
     </div>
@@ -139,7 +139,7 @@ onMounted(loadProjects)
         <div class="step">
           <div class="step-num">1</div>
           <div class="step-content">
-            <h4>创建项目</h4>
+            <h4>创建小说</h4>
             <p>设置小说名称、类型、目标字数</p>
           </div>
         </div>

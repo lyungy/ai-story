@@ -261,7 +261,7 @@ onMounted(loadData)
       <div class="header-right">
         <el-button @click="router.push(`/projects/${projectId}`)">
           <el-icon><Back /></el-icon>
-          返回项目
+          返回小说
         </el-button>
         <el-button type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>

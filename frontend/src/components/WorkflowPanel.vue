@@ -79,7 +79,7 @@ const goToStep = (step: any) => {
 // 快速开始
 const handleQuickStart = async () => {
   if (!quickStartForm.value.name) {
-    ElMessage.warning('请输入项目名称')
+    ElMessage.warning('请输入小说名称')
     return
   }
   

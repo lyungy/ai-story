@@ -436,7 +436,7 @@ const handleDeleteVolume = async (item: VolumeSummary) => {
   }
 }
 
-// 返回项目
+// 返回小说
 const goBack = () => {
   router.push(`/projects/${projectId}`)
 }
@@ -467,7 +467,7 @@ onMounted(() => {
       <div class="header-left">
         <el-button @click="goBack">
           <el-icon><ArrowLeft /></el-icon>
-          返回项目
+          返回小说
         </el-button>
         <h2>索引管理</h2>
       </div>

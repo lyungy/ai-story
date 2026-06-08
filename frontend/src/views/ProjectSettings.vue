@@ -74,9 +74,9 @@ onMounted(loadProject)
     <!-- 顶部导航 -->
     <div class="page-nav">
       <el-breadcrumb>
-        <el-breadcrumb-item :to="{ path: '/projects' }">项目管理</el-breadcrumb-item>
+        <el-breadcrumb-item :to="{ path: '/projects' }">小说管理</el-breadcrumb-item>
         <el-breadcrumb-item :to="{ path: `/projects/${projectId}` }">{{ project?.name }}</el-breadcrumb-item>
-        <el-breadcrumb-item>项目设置</el-breadcrumb-item>
+        <el-breadcrumb-item>小说设置</el-breadcrumb-item>
       </el-breadcrumb>
     </div>
     
@@ -85,9 +85,9 @@ onMounted(loadProject)
       <div class="header-left">
         <el-button @click="router.push(`/projects/${projectId}`)">
           <el-icon><ArrowLeft /></el-icon>
-          返回项目
+          返回小说
         </el-button>
-        <h1>⚙️ 项目设置</h1>
+        <h1>⚙️ 小说设置</h1>
       </div>
     </div>
     

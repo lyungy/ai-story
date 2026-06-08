@@ -13,21 +13,21 @@ const router = createRouter({
       path: '/projects/new',
       name: 'ProjectWizard',
       component: () => import('@/views/ProjectWizard.vue'),
-      meta: { title: '创建项目' }
+      meta: { title: '创建小说' }
     },
     {
       path: '/projects',
       name: 'ProjectList',
       component: () => import('@/views/ProjectList.vue'),
-      meta: { title: '项目管理' }
+      meta: { title: '小说管理' }
     },
     {
       path: '/projects/:id',
       name: 'ProjectDashboard',
       component: () => import('@/views/ProjectDashboard.vue'),
       meta: {
-        title: '项目工作台',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name' }]
+        title: '小说工作台',
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name' }]
       }
     },
     {
@@ -36,7 +36,7 @@ const router = createRouter({
       component: () => import('@/views/ChapterList.vue'),
       meta: {
         title: '章节管理',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '章节管理' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '章节管理' }]
       }
     },
     {
@@ -45,7 +45,7 @@ const router = createRouter({
       component: () => import('@/views/ChapterEditor.vue'),
       meta: {
         title: '新建章节',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:projectId' }, { label: '新建章节' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:projectId' }, { label: '新建章节' }]
       }
     },
     {
@@ -54,7 +54,7 @@ const router = createRouter({
       component: () => import('@/views/ChapterEditor.vue'),
       meta: {
         title: '章节编辑',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:projectId' }, { label: '章节编辑' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:projectId' }, { label: '章节编辑' }]
       }
     },
     {
@@ -63,7 +63,7 @@ const router = createRouter({
       component: () => import('@/views/CharacterList.vue'),
       meta: {
         title: '角色管理',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '角色管理' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '角色管理' }]
       }
     },
     {
@@ -72,7 +72,7 @@ const router = createRouter({
       component: () => import('@/views/WorldBuilding.vue'),
       meta: {
         title: '世界观管理',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '世界观管理' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '世界观管理' }]
       }
     },
     {
@@ -81,7 +81,7 @@ const router = createRouter({
       component: () => import('@/views/IndexManagement.vue'),
       meta: {
         title: '索引管理',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '索引管理' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '索引管理' }]
       }
     },
     {
@@ -90,7 +90,7 @@ const router = createRouter({
       component: () => import('@/views/ConsistencyCheck.vue'),
       meta: {
         title: '一致性检查',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '一致性检查' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '一致性检查' }]
       }
     },
     {
@@ -98,8 +98,8 @@ const router = createRouter({
       name: 'ProjectSettings',
       component: () => import('@/views/ProjectSettings.vue'),
       meta: {
-        title: '项目设置',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '项目设置' }]
+        title: '小说设置',
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '小说设置' }]
       }
     },
     {
@@ -108,7 +108,7 @@ const router = createRouter({
       component: () => import('@/views/WritingStats.vue'),
       meta: {
         title: '写作统计',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '写作统计' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '写作统计' }]
       }
     },
     {
@@ -117,7 +117,7 @@ const router = createRouter({
       component: () => import('@/views/NovelMap.vue'),
       meta: {
         title: '小说地图',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '小说地图' }]
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '小说地图' }]
       }
     },
     {
@@ -125,8 +125,8 @@ const router = createRouter({
       name: 'ExportProject',
       component: () => import('@/views/ExportProject.vue'),
       meta: {
-        title: '导出项目',
-        breadcrumb: [{ label: '项目管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '导出项目' }]
+        title: '导出小说',
+        breadcrumb: [{ label: '小说管理', path: '/projects' }, { label: ':name', path: '/projects/:id' }, { label: '导出小说' }]
       }
     },
     {
