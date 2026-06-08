@@ -231,6 +231,11 @@ onMounted(loadData)
         <span class="ql-text">写作统计</span>
         <span class="ql-desc">字数趋势与成就</span>
       </div>
+      <div class="quick-link-card" @click="router.push(`/projects/${projectId}/consistency`)">
+        <span class="ql-icon">🔍</span>
+        <span class="ql-text">一致性检查</span>
+        <span class="ql-desc">AI 检查角色/情节/世界观/伏笔</span>
+      </div>
     </div>
     
     <!-- 主内容区 -->
