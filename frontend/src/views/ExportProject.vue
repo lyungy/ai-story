@@ -42,21 +42,27 @@ const handleExport = async () => {
   exporting.value = true
   
   try {
+    // blob 响应，拦截器返回完整 axios response（含 headers）
     const response = await exportApi.export(projectId, exportForm.value)
+    const blob = new Blob([response.data])
     
-    // 创建下载链接
-    const blob = new Blob([response as any])
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    
-    // 获取文件名
-    const contentDisposition = (response as any).headers?.['content-disposition']
+    // 从 Content-Disposition 提取服务端返回的文件名
+    const contentDisposition = response.headers?.['content-disposition']
     let filename = 'export'
     if (contentDisposition) {
-      const match = contentDisposition.match(/filename\*?=['"]?(?:UTF-8'')?([^;'"]*)/i)
-      if (match) filename = decodeURIComponent(match[1])
+      // 支持 filename*=UTF-8''xxx 和 filename=xxx 两种格式
+      const utf8Match = contentDisposition.match(/filename\*=UTF-8''(.+?)(?:;|$)/i)
+      if (utf8Match) {
+        filename = decodeURIComponent(utf8Match[1])
+      } else {
+        const plainMatch = contentDisposition.match(/filename=['"]?([^;'"]+)/i)
+        if (plainMatch) filename = plainMatch[1]
+      }
     }
     
+    // 创建下载链接
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
     link.href = url
     link.download = filename
     document.body.appendChild(link)
@@ -64,7 +70,7 @@ const handleExport = async () => {
     document.body.removeChild(link)
     window.URL.revokeObjectURL(url)
     
-    ElMessage.success('导出成功')
+    ElMessage.success(`导出成功：${filename}`)
   } catch (error) {
     ElMessage.error(error?.message || '导出失败')
   } finally {

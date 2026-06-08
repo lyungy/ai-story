@@ -3,6 +3,10 @@ import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api/client'
+import { aiApi, aiStream } from '@/api'
+import PromptEditor from '@/components/ai/PromptEditor.vue'
+import StreamOutput from '@/components/ai/StreamOutput.vue'
+import type { StreamCallbacks } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,22 +17,32 @@ const worldItems = ref<any[]>([])
 const loading = ref(false)
 const showEditor = ref(false)
 const editingItem = ref<any>(null)
+const aiLoading = ref(false)
+const aiHint = ref('')
+const showPromptEditor = ref(false)
+const showStreamOutput = ref(false)
+const promptData = ref({ system: '', user: '' })
+const streamRef = ref<InstanceType<typeof StreamOutput> | null>(null)
+let streamController: AbortController | null = null
 
 // 表单
 const form = ref({
-  category: 'rules',
+  category: 'basics',
   title: '',
   content: '',
-  is_core: true
+  is_core: false
 })
 
 const categories = [
+  { value: 'basics', label: '基础设定', icon: '📋' },
   { value: 'rules', label: '核心规则', icon: '📜' },
+  { value: 'society', label: '社会结构', icon: '🏛️' },
   { value: 'locations', label: '地点', icon: '🏰' },
-  { value: 'organizations', label: '组织', icon: '🏛️' },
+  { value: 'organizations', label: '组织', icon: '🏢' },
   { value: 'items', label: '物品', icon: '⚔️' },
+  { value: 'magic', label: '能力体系', icon: '✨' },
   { value: 'history', label: '历史', icon: '📚' },
-  { value: 'magic', label: '魔法/科技', icon: '✨' },
+  { value: 'races', label: '种族/群体', icon: '👥' },
   { value: 'other', label: '其他', icon: '📌' }
 ]
 
@@ -52,7 +66,7 @@ const loadData = async () => {
 // 打开创建对话框
 const openCreate = () => {
   editingItem.value = null
-  form.value = { category: 'rules', title: '', content: '', is_core: true }
+  form.value = { category: 'basics', title: '', content: '', is_core: false }
   showEditor.value = true
 }
 
@@ -67,6 +81,67 @@ const openEdit = (item: any) => {
   }
   showEditor.value = true
 }
+
+// AI 流式生成：先预览 prompt，再流式输出
+const handleAISuggestStream = async () => {
+  const hint = aiHint.value ? `\n用户要求：${aiHint.value}` : ''
+  const existing = worldItems.value.map((w: any) => `- [${w.category}] ${w.title}: ${(w.content || '').substring(0, 80)}`).join('\n') || '暂无'
+
+  promptData.value = {
+    system: '你是一位专业的小说世界观架构师。请根据小说信息创建世界观设定。严格按JSON格式返回。',
+    user: `小说：《${project.value?.name || ''}》 类型：${project.value?.genre || '未设置'}
+简介：${project.value?.description || '暂无'}
+
+已有世界观：
+${existing}
+${hint}
+
+请创建一条新的世界观设定，严格按以下JSON格式返回：
+{"category":"basics/rules/society/locations/organizations/items/magic/history/races/other","title":"标题","content":"详细内容(150-300字)","is_core":true/false}
+
+要求：与已有设定不重复不矛盾，内容具体有画面感。`,
+  }
+  showPromptEditor.value = true
+}
+
+const handlePromptConfirm = (data: { system: string; user: string }) => {
+  showPromptEditor.value = false
+  showStreamOutput.value = true
+  setTimeout(() => {
+    streamRef.value?.startStreaming()
+    streamController = aiStream({
+      messages: [{ role: 'system', content: data.system }, { role: 'user', content: data.user }],
+      temperature: 0.8,
+      max_tokens: 2000,
+    }, {
+      onThinking: (text) => streamRef.value?.appendThinking(text),
+      onContent: (text) => streamRef.value?.appendContent(text),
+      onDone: () => streamRef.value?.setDone(),
+      onError: (msg) => streamRef.value?.setError(msg),
+    })
+  }, 100)
+}
+
+const handleStreamComplete = (content: string) => {
+  showStreamOutput.value = false
+  try {
+    let jsonStr = content
+    const match = content.match(/```(?:json)?\s*\n?(\{[\s\S]*?\})\s*```/)
+    if (match) jsonStr = match[1]
+    else { const b = content.match(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/); if (b) jsonStr = b[0] }
+    const data = JSON.parse(jsonStr)
+    form.value.category = data.category || form.value.category
+    form.value.title = data.title || form.value.title
+    form.value.content = data.content || form.value.content
+    form.value.is_core = data.is_core ?? form.value.is_core
+    ElMessage.success('AI已生成世界观设定，可手动调整后保存')
+  } catch {
+    form.value.content = content
+    ElMessage.warning('AI返回内容格式异常，已填入内容，请手动调整')
+  }
+}
+
+const handleStreamStop = () => streamController?.abort()
 
 // 保存
 const handleSave = async () => {
@@ -212,6 +287,29 @@ onMounted(loadData)
       width="70%"
       top="5vh"
     >
+      <!-- AI 辅助区域（仅新建时显示） -->
+      <div v-if="!editingItem" class="ai-assist">
+        <el-input
+          v-model="aiHint"
+          placeholder="给AI一点提示，如：需要一个繁华的未来都市、一套完整的魔法体系"
+          clearable
+          :disabled="aiLoading"
+        >
+          <template #prepend>
+            <el-icon><MagicStick /></el-icon>
+          </template>
+          <template #append>
+            <el-button
+              type="primary"
+              :loading="aiLoading"
+              @click="handleAISuggestStream"
+            >
+              🤖 AI生成
+            </el-button>
+          </template>
+        </el-input>
+      </div>
+
       <el-form :model="form" label-width="100px">
         <el-row :gutter="20">
           <el-col :span="12">
@@ -253,6 +351,22 @@ onMounted(loadData)
         <el-button type="primary" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <PromptEditor
+      v-model:visible="showPromptEditor"
+      :system-prompt="promptData.system"
+      :user-prompt="promptData.user"
+      title="📝 世界观生成 Prompt"
+      @confirm="handlePromptConfirm"
+    />
+
+    <StreamOutput
+      ref="streamRef"
+      v-model:visible="showStreamOutput"
+      title="🤖 AI 生成世界观"
+      @complete="handleStreamComplete"
+      @stop="handleStreamStop"
+    />
   </div>
 </template>
 
@@ -388,5 +502,13 @@ onMounted(loadData)
   margin-left: 12px;
   font-size: 12px;
   color: #909399;
+}
+
+.ai-assist {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border-radius: 8px;
+  border: 1px solid #ddd6fe;
 }
 </style>

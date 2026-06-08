@@ -2,7 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { plotProgressApi, foreshadowingApi, volumeSummaryApi, chapterApi } from '@/api'
+import api from '@/api/client'
+import { plotProgressApi, foreshadowingApi, volumeSummaryApi, chapterApi, aiApi, aiStream } from '@/api'
+import PromptEditor from '@/components/ai/PromptEditor.vue'
+import StreamOutput from '@/components/ai/StreamOutput.vue'
+import type { StreamCallbacks } from '@/api'
 import type { PlotProgress, Foreshadowing, VolumeSummary, Chapter } from '@/api'
 
 const route = useRoute()
@@ -10,23 +14,37 @@ const router = useRouter()
 const projectId = Number(route.params.id)
 
 const activeTab = ref('plot')
+const project = ref<any>(null)
 const chapters = ref<Chapter[]>([])
+const characters = ref<any[]>([])
 
 // 情节进展
 const plotProgressList = ref<PlotProgress[]>([])
 const showPlotDialog = ref(false)
 const plotForm = ref<Partial<PlotProgress>>({})
+const editingPlot = ref<PlotProgress | null>(null)
+const plotAIHint = ref('')
 
 // 伏笔
 const foreshadowingList = ref<Foreshadowing[]>([])
 const showForshadowDialog = ref(false)
 const forshadowForm = ref<Partial<Foreshadowing>>({})
 const forshadowFilter = ref({ status: '', plot_line: '' })
+const aiLoading = ref(false)
+const aiHint = ref('')
+const showPromptEditor = ref(false)
+const showStreamOutput = ref(false)
+const promptData = ref({ system: '', user: '' })
+const streamRef = ref<InstanceType<typeof StreamOutput> | null>(null)
+let streamController: AbortController | null = null
+let pendingStreamType = ''
 
 // 卷级摘要
 const volumeSummaryList = ref<VolumeSummary[]>([])
 const showVolumeDialog = ref(false)
 const volumeForm = ref<Partial<VolumeSummary>>({})
+const volumeSelectedChapters = ref<number[]>([])
+const volumeAIHint = ref('')
 
 // 伏笔类型
 const forshadowTypes = [
@@ -71,15 +89,22 @@ const loadPlotProgress = async () => {
   }
 }
 
-const openPlotDialog = () => {
-  plotForm.value = {
-    chapter_id: undefined,
-    core_event: '',
-    plot_status: '',
-    character_changes: '',
-    foreshadowing_ops: '',
-    mood: ''
+const openPlotDialog = (item?: PlotProgress) => {
+  if (item) {
+    editingPlot.value = item
+    plotForm.value = { ...item }
+  } else {
+    editingPlot.value = null
+    plotForm.value = {
+      chapter_id: undefined,
+      core_event: '',
+      plot_status: '',
+      character_changes: '',
+      foreshadowing_ops: '',
+      mood: ''
+    }
   }
+  plotAIHint.value = ''
   showPlotDialog.value = true
 }
 
@@ -88,14 +113,58 @@ const handleSavePlot = async () => {
     ElMessage.warning('请选择章节')
     return
   }
-  
+
   try {
-    await plotProgressApi.create(projectId, plotForm.value)
-    ElMessage.success('创建成功')
+    if (editingPlot.value) {
+      await plotProgressApi.update(editingPlot.value.id, plotForm.value)
+      ElMessage.success('更新成功')
+    } else {
+      await plotProgressApi.create(projectId, plotForm.value)
+      ElMessage.success('创建成功')
+    }
     showPlotDialog.value = false
     loadPlotProgress()
+  } catch (error: any) {
+    ElMessage.error(error?.message || '保存失败')
+  }
+}
+
+const handleDeletePlot = async (item: PlotProgress) => {
+  try {
+    await ElMessageBox.confirm(`确定删除第${chapters.value.find((c: any) => c.id === item.chapter_id)?.chapter_number || '?'}章的情节进展？`, '确认删除', { type: 'warning' })
+    await plotProgressApi.delete(item.id)
+    ElMessage.success('已删除')
+    loadPlotProgress()
   } catch (error) {
-    ElMessage.error(error?.message || '创建失败')
+    if (error !== 'cancel') ElMessage.error(error?.message || '删除失败')
+  }
+}
+
+// AI 生成情节进展（流式）
+const handlePlotAIGenerate = async () => {
+  if (!plotForm.value.chapter_id) {
+    ElMessage.warning('请先选择章节')
+    return
+  }
+
+  try {
+    ElMessage.info('正在组装上下文...')
+    const res = await api.post('/ai/suggest', {
+      project_id: projectId,
+      suggest_type: 'plot_progress',
+      chapter_id: plotForm.value.chapter_id,
+      hint: plotAIHint.value || undefined,
+      preview_only: true,
+    })
+
+    if (res.success && res.prompt) {
+      promptData.value = { system: res.prompt.system, user: res.prompt.user }
+      pendingStreamType = 'plot_progress'
+      showPlotDialog.value = false
+      showPromptEditor.value = true
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.message || '组装Prompt失败')
   }
 }
 
@@ -123,6 +192,108 @@ const openForshadowDialog = () => {
   }
   showForshadowDialog.value = true
 }
+
+// AI 流式生成伏笔
+const handleAISuggestForeshadowingStream = async () => {
+  const hint = aiHint.value ? `\n用户要求：${aiHint.value}` : ''
+  const chars = characters.value.map((c: any) => `- ${c.name}（${c.role_type}，${c.identity || '未知'}）`).join('\n') || '暂无'
+  const existing = foreshadowingList.value.map((f: any) => `- ${f.code}: ${f.description}`).join('\n') || '暂无'
+
+  promptData.value = {
+    system: '你是一位专业的小说伏笔设计师。请根据小说信息设计伏笔。严格按JSON格式返回。',
+    user: `小说：《${project.value?.name || ''}》 类型：${project.value?.genre || '未设置'}
+简介：${project.value?.description || '暂无'}
+
+已有角色：
+${chars}
+
+已有伏笔：
+${existing}
+${hint}
+
+请设计一条新伏笔，严格按以下JSON格式返回：
+{"code":"F04","description":"伏笔描述","foreshadowing_type":"悬念/暗示/铺垫/线索/氛围","plot_line":"主线/支线名","expected_recycle":"预计回收章节和方式","related_characters":"关联角色","notes":"写作注意事项"}
+
+要求：编码不重复，与已有角色和世界观关联，回收方式具体。`,
+  }
+  showPromptEditor.value = true
+}
+
+const handlePromptConfirm = (data: { system: string; user: string }) => {
+  showPromptEditor.value = false
+  showStreamOutput.value = true
+  setTimeout(() => {
+    streamRef.value?.startStreaming()
+    streamController = aiStream({
+      messages: [{ role: 'system', content: data.system }, { role: 'user', content: data.user }],
+      temperature: 0.6,
+      max_tokens: 3000,
+    }, {
+      onThinking: (text) => streamRef.value?.appendThinking(text),
+      onContent: (text) => streamRef.value?.appendContent(text),
+      onDone: () => streamRef.value?.setDone(),
+      onError: (msg) => streamRef.value?.setError(msg),
+    })
+  }, 100)
+}
+
+const handleStreamComplete = (content: string) => {
+  showStreamOutput.value = false
+  try {
+    let jsonStr = content.trim()
+    // 1. 尝试提取 ```json ... ``` 代码块（贪婪匹配）
+    const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
+    if (codeBlockMatch) jsonStr = codeBlockMatch[1].trim()
+    // 2. 如果还不是合法 JSON，找第一个 { 到最后一个 }
+    if (!jsonStr.startsWith('{')) {
+      const firstBrace = jsonStr.indexOf('{')
+      const lastBrace = jsonStr.lastIndexOf('}')
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        jsonStr = jsonStr.substring(firstBrace, lastBrace + 1)
+      }
+    }
+    const data = JSON.parse(jsonStr)
+
+    if (pendingStreamType === 'volume_summary') {
+      volumeForm.value.title = data.title || volumeForm.value.title
+      volumeForm.value.summary = data.summary || volumeForm.value.summary
+      ElMessage.success('AI已生成卷级摘要，请审核后保存')
+      showVolumeDialog.value = true
+    } else if (pendingStreamType === 'plot_progress') {
+      plotForm.value.core_event = data.core_event || plotForm.value.core_event
+      plotForm.value.plot_status = data.plot_status || plotForm.value.plot_status
+      plotForm.value.character_changes = data.character_changes || plotForm.value.character_changes
+      plotForm.value.foreshadowing_ops = data.foreshadowing_ops || plotForm.value.foreshadowing_ops
+      plotForm.value.mood = data.mood || plotForm.value.mood
+      ElMessage.success('AI已生成情节进展，请审核后保存')
+      showPlotDialog.value = true
+    } else {
+      forshadowForm.value.code = data.code || forshadowForm.value.code
+      forshadowForm.value.description = data.description || forshadowForm.value.description
+      forshadowForm.value.foreshadowing_type = data.foreshadowing_type || forshadowForm.value.foreshadowing_type
+      forshadowForm.value.plot_line = data.plot_line || forshadowForm.value.plot_line
+      forshadowForm.value.expected_recycle = data.expected_recycle || forshadowForm.value.expected_recycle
+      forshadowForm.value.related_characters = data.related_characters || forshadowForm.value.related_characters
+      forshadowForm.value.notes = data.notes || forshadowForm.value.notes
+      ElMessage.success('AI已生成伏笔，可手动调整后保存')
+    }
+  } catch {
+    if (pendingStreamType === 'volume_summary') {
+      volumeForm.value.summary = content
+      showVolumeDialog.value = true
+      ElMessage.warning('AI返回格式异常，已填入摘要，请手动调整')
+    } else if (pendingStreamType === 'plot_progress') {
+      plotForm.value.core_event = content
+      showPlotDialog.value = true
+      ElMessage.warning('AI返回格式异常，已填入核心事件，请手动调整')
+    } else {
+      forshadowForm.value.description = content
+      ElMessage.warning('AI返回内容格式异常，已填入描述，请手动调整')
+    }
+  }
+}
+
+const handleStreamStop = () => streamController?.abort()
 
 const handleSaveForshadow = async () => {
   if (!forshadowForm.value.code?.trim()) {
@@ -182,7 +353,60 @@ const openVolumeDialog = () => {
     total_word_count: 0,
     summary: ''
   }
+  volumeSelectedChapters.value = []
+  volumeAIHint.value = ''
   showVolumeDialog.value = true
+}
+
+// 章节选择变化时自动计算范围和字数
+const onVolumeChaptersChange = (ids: number[]) => {
+  volumeSelectedChapters.value = ids
+  const selected = chapters.value
+    .filter((c: any) => ids.includes(c.id))
+    .sort((a: any, b: any) => a.chapter_number - b.chapter_number)
+  if (selected.length > 0) {
+    const first = selected[0].chapter_number
+    const last = selected[selected.length - 1].chapter_number
+    volumeForm.value.chapter_range = `第${first}章-第${last}章`
+    volumeForm.value.total_word_count = selected.reduce((sum: number, c: any) => sum + (c.word_count || 0), 0)
+  } else {
+    volumeForm.value.chapter_range = ''
+    volumeForm.value.total_word_count = 0
+  }
+}
+
+// AI 生成卷级摘要：先从后端获取完整 prompt（含章节内容+情节进展）
+const handleVolumeAIGenerate = async () => {
+  if (volumeSelectedChapters.value.length === 0) {
+    ElMessage.warning('请先选择章节')
+    return
+  }
+
+  try {
+    ElMessage.info('正在组装上下文...')
+    const res = await api.post('/ai/suggest', {
+      project_id: projectId,
+      suggest_type: 'volume_summary',
+      chapter_ids: volumeSelectedChapters.value,
+      volume_title: volumeForm.value.title || undefined,
+      hint: volumeAIHint.value || String(volumeForm.value.volume_number || 1),
+      preview_only: true,
+    })
+
+    if (res.success && res.prompt) {
+      promptData.value = {
+        system: res.prompt.system,
+        user: res.prompt.user,
+      }
+      pendingStreamType = 'volume_summary'
+      showVolumeDialog.value = false
+      showPromptEditor.value = true
+    } else {
+      ElMessage.error('获取Prompt失败')
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.message || '组装Prompt失败')
+  }
 }
 
 const handleSaveVolume = async () => {
@@ -217,7 +441,19 @@ const goBack = () => {
   router.push(`/projects/${projectId}`)
 }
 
+const loadProject = async () => {
+  try {
+    const [p, c] = await Promise.all([
+      api.get(`/projects/${projectId}`),
+      api.get(`/projects/${projectId}/characters`),
+    ])
+    project.value = p
+    characters.value = c
+  } catch (e) { console.error(e) }
+}
+
 onMounted(() => {
+  loadProject()
   loadChapters()
   loadPlotProgress()
   loadForeshadowing()
@@ -242,7 +478,7 @@ onMounted(() => {
       <el-tab-pane label="情节进展" name="plot">
         <div class="tab-header">
           <span>记录每章的核心事件和情节状态</span>
-          <el-button type="primary" size="small" @click="openPlotDialog">
+          <el-button type="primary" size="small" @click="openPlotDialog()">
             <el-icon><Plus /></el-icon>
             添加记录
           </el-button>
@@ -257,9 +493,10 @@ onMounted(() => {
           <el-table-column prop="core_event" label="核心事件" min-width="200" show-overflow-tooltip />
           <el-table-column prop="mood" label="情绪基调" width="120" />
           <el-table-column prop="plot_status" label="情节状态" min-width="150" show-overflow-tooltip />
-          <el-table-column label="时间" width="180">
+          <el-table-column label="操作" width="140">
             <template #default="{ row }">
-              {{ row.created_at ? new Date(row.created_at).toLocaleString() : '-' }}
+              <el-button type="primary" text size="small" @click="openPlotDialog(row)">编辑</el-button>
+              <el-button type="danger" text size="small" @click="handleDeletePlot(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -339,27 +576,49 @@ onMounted(() => {
     </el-tabs>
     
     <!-- 情节进展对话框 -->
-    <el-dialog v-model="showPlotDialog" title="添加情节进展" width="500px">
-      <el-form :model="plotForm" label-width="80px">
+    <el-dialog v-model="showPlotDialog" :title="editingPlot ? '编辑情节进展' : '添加情节进展'" width="65%" top="3vh">
+      <!-- AI 辅助区域 -->
+      <div class="ai-assist">
+        <el-input
+          v-model="plotAIHint"
+          placeholder="给AI一点提示，如：重点关注角色心理变化"
+          clearable
+        >
+          <template #prepend><el-icon><MagicStick /></el-icon></template>
+          <template #append>
+            <el-button type="primary" @click="handlePlotAIGenerate">
+              🤖 AI生成
+            </el-button>
+          </template>
+        </el-input>
+      </div>
+
+      <el-form :model="plotForm" label-width="100px">
         <el-form-item label="章节" required>
-          <el-select v-model="plotForm.chapter_id" placeholder="选择章节" style="width: 100%">
-            <el-option 
-              v-for="ch in chapters" 
-              :key="ch.id" 
-              :label="`第${ch.chapter_number}章 ${ch.title || ''}`" 
-              :value="ch.id" 
+          <el-select v-model="plotForm.chapter_id" placeholder="选择章节" style="width: 100%" :disabled="editingPlot !== null">
+            <el-option
+              v-for="ch in chapters"
+              :key="ch.id"
+              :label="`第${ch.chapter_number}章 ${ch.title || ''}`"
+              :value="ch.id"
             />
           </el-select>
         </el-form-item>
         <el-form-item label="核心事件">
-          <el-input v-model="plotForm.core_event" type="textarea" :rows="2" placeholder="本章的核心事件" />
+          <el-input v-model="plotForm.core_event" type="textarea" :rows="3" placeholder="本章的核心事件" />
         </el-form-item>
-        <el-form-item label="情绪基调">
-          <el-input v-model="plotForm.mood" placeholder="如：紧张、温馨、悬疑" />
-        </el-form-item>
-        <el-form-item label="情节状态">
-          <el-input v-model="plotForm.plot_status" type="textarea" :rows="2" placeholder="各情节线的状态" />
-        </el-form-item>
+        <el-row :gutter="20">
+          <el-col :span="12">
+            <el-form-item label="情绪基调">
+              <el-input v-model="plotForm.mood" placeholder="如：紧张、温馨、悬疑" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="情节状态">
+              <el-input v-model="plotForm.plot_status" placeholder="各情节线的状态" />
+            </el-form-item>
+          </el-col>
+        </el-row>
         <el-form-item label="角色变化">
           <el-input v-model="plotForm.character_changes" type="textarea" :rows="2" placeholder="角色状态变化" />
         </el-form-item>
@@ -369,12 +628,35 @@ onMounted(() => {
       </el-form>
       <template #footer>
         <el-button @click="showPlotDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleSavePlot">保存</el-button>
+        <el-button type="primary" @click="handleSavePlot">💾 保存</el-button>
       </template>
     </el-dialog>
     
     <!-- 伏笔对话框 -->
     <el-dialog v-model="showForshadowDialog" title="添加伏笔" width="500px">
+      <!-- AI 辅助区域 -->
+      <div class="ai-assist">
+        <el-input
+          v-model="aiHint"
+          placeholder="给AI一点提示，如：设计一个关于身世之谜的悬念伏笔"
+          clearable
+          :disabled="aiLoading"
+        >
+          <template #prepend>
+            <el-icon><MagicStick /></el-icon>
+          </template>
+          <template #append>
+            <el-button
+              type="primary"
+              :loading="aiLoading"
+              @click="handleAISuggestForeshadowingStream"
+            >
+              🤖 AI生成
+            </el-button>
+          </template>
+        </el-input>
+      </div>
+
       <el-form :model="forshadowForm" label-width="80px">
         <el-form-item label="编码" required>
           <el-input v-model="forshadowForm.code" placeholder="如：F01" />
@@ -409,29 +691,90 @@ onMounted(() => {
     </el-dialog>
     
     <!-- 卷级摘要对话框 -->
-    <el-dialog v-model="showVolumeDialog" title="添加卷级摘要" width="600px">
-      <el-form :model="volumeForm" label-width="80px">
-        <el-form-item label="卷号" required>
-          <el-input-number v-model="volumeForm.volume_number" :min="1" />
+    <el-dialog v-model="showVolumeDialog" title="添加卷级摘要" width="70%" top="5vh">
+      <!-- AI 辅助区域 -->
+      <div class="ai-assist">
+        <el-input
+          v-model="volumeAIHint"
+          placeholder="给AI一点提示，如：重点关注角色成长线"
+          clearable
+        >
+          <template #prepend><el-icon><MagicStick /></el-icon></template>
+          <template #append>
+            <el-button type="primary" @click="handleVolumeAIGenerate">
+              🤖 AI生成摘要
+            </el-button>
+          </template>
+        </el-input>
+      </div>
+
+      <el-form :model="volumeForm" label-width="100px">
+        <el-row :gutter="20">
+          <el-col :span="8">
+            <el-form-item label="卷号" required>
+              <el-input-number v-model="volumeForm.volume_number" :min="1" style="width:100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="卷标题">
+              <el-input v-model="volumeForm.title" placeholder="如：启程" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="总字数">
+              <el-input-number v-model="volumeForm.total_word_count" :min="0" :step="1000" style="width:100%" disabled />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="选择章节" required>
+          <el-select
+            v-model="volumeSelectedChapters"
+            multiple
+            filterable
+            placeholder="选择本卷包含的章节"
+            style="width: 100%"
+            :teleported="true"
+            :append-to-body="true"
+            @change="onVolumeChaptersChange"
+          >
+            <el-option
+              v-for="ch in chapters"
+              :key="ch.id"
+              :label="`第${ch.chapter_number}章 ${ch.title || '未命名'}（${ch.word_count || 0}字）`"
+              :value="ch.id"
+            />
+          </el-select>
+          <div v-if="volumeForm.chapter_range" style="margin-top: 6px; color: #909399; font-size: 13px;">
+            📖 {{ volumeForm.chapter_range }} | 📝 {{ volumeForm.total_word_count?.toLocaleString() }} 字
+          </div>
         </el-form-item>
-        <el-form-item label="卷标题">
-          <el-input v-model="volumeForm.title" placeholder="如：启程" />
-        </el-form-item>
-        <el-form-item label="章节范围">
-          <el-input v-model="volumeForm.chapter_range" placeholder="如：Ch01-Ch60" />
-        </el-form-item>
-        <el-form-item label="总字数">
-          <el-input-number v-model="volumeForm.total_word_count" :min="0" :step="10000" />
-        </el-form-item>
+
         <el-form-item label="摘要">
-          <el-input v-model="volumeForm.summary" type="textarea" :rows="8" placeholder="本卷的主要情节、角色发展、伏笔状态等" />
+          <el-input v-model="volumeForm.summary" type="textarea" :rows="10" placeholder="本卷的主要情节、角色发展、伏笔状态等" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="showVolumeDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleSaveVolume">保存</el-button>
+        <el-button type="primary" @click="handleSaveVolume">💾 保存</el-button>
       </template>
     </el-dialog>
+
+    <PromptEditor
+      v-model:visible="showPromptEditor"
+      :system-prompt="promptData.system"
+      :user-prompt="promptData.user"
+      title="📝 伏笔生成 Prompt"
+      @confirm="handlePromptConfirm"
+    />
+
+    <StreamOutput
+      ref="streamRef"
+      v-model:visible="showStreamOutput"
+      title="🤖 AI 生成伏笔"
+      @complete="handleStreamComplete"
+      @stop="handleStreamStop"
+    />
   </div>
 </template>
 
@@ -500,5 +843,13 @@ onMounted(() => {
       white-space: pre-wrap;
     }
   }
+}
+
+.ai-assist {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border-radius: 8px;
+  border: 1px solid #ddd6fe;
 }
 </style>

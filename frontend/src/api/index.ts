@@ -54,6 +54,7 @@ export const plotProgressApi = {
   list: (projectId: number) => api.get(`/projects/${projectId}/plot-progress`),
   create: (projectId: number, data: any) => api.post(`/projects/${projectId}/plot-progress`, data),
   update: (progressId: number, data: any) => api.put(`/plot-progress/${progressId}`, data),
+  delete: (progressId: number) => api.delete(`/plot-progress/${progressId}`),
 }
 
 // 伏笔API
@@ -82,7 +83,7 @@ export const contextApi = {
   build: (projectId: number, data: any) => api.post(`/projects/${projectId}/build-context`, data),
 }
 
-// 导出API
+// 导出API（blob响应，拦截器返回完整response含headers）
 export const exportApi = {
   export: (projectId: number, data: any) => {
     return api.post(`/projects/${projectId}/export`, data, {
@@ -91,9 +92,101 @@ export const exportApi = {
   },
 }
 
+// SSE 流式调用（不经过 axios 拦截器）
+export interface StreamEvent {
+  type: 'thinking' | 'content' | 'done' | 'error'
+  content: string
+  usage?: Record<string, number>
+}
+
+export interface StreamCallbacks {
+  onThinking?: (text: string) => void
+  onContent?: (text: string) => void
+  onDone?: (usage?: Record<string, number>) => void
+  onError?: (message: string) => void
+}
+
+/**
+ * 建立 SSE 流式连接，返回 AbortController 用于停止
+ */
+export function aiStream(
+  data: { provider?: string; model?: string; messages: Array<{ role: string; content: string }>; max_tokens?: number; temperature?: number },
+  callbacks: StreamCallbacks
+): AbortController {
+  const controller = new AbortController()
+
+  ;(async () => {
+    try {
+      const baseURL = api.defaults.baseURL || ''
+      const resp = await fetch(`${baseURL}/ai/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: controller.signal,
+      })
+
+      if (!resp.ok) {
+        const text = await resp.text()
+        callbacks.onError?.(`请求失败: ${resp.status} ${text}`)
+        return
+      }
+
+      const reader = resp.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        let eventType = ''
+        for (const line of lines) {
+          if (line.startsWith('event: ')) {
+            eventType = line.slice(7).trim()
+          } else if (line.startsWith('data: ')) {
+            try {
+              const payload: StreamEvent = JSON.parse(line.slice(6))
+              switch (eventType || payload.type) {
+                case 'thinking':
+                  callbacks.onThinking?.(payload.content)
+                  break
+                case 'content':
+                  callbacks.onContent?.(payload.content)
+                  break
+                case 'done':
+                  callbacks.onDone?.(payload.usage)
+                  return
+                case 'error':
+                  callbacks.onError?.(payload.content)
+                  return
+              }
+            } catch {}
+            eventType = ''
+          }
+        }
+      }
+      // 流正常结束但没收到 done 事件
+      callbacks.onDone?.()
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        callbacks.onError?.(err.message || '流式连接异常')
+      }
+    }
+  })()
+
+  return controller
+}
+
 // AI API
 export const aiApi = {
   getProviders: () => api.get('/ai/providers'),
   generate: (data: any) => api.post('/ai/generate', data),
   chat: (data: any) => api.post('/ai/chat', data),
+  suggest: (data: { project_id: number; suggest_type: string; provider?: string; model?: string; hint?: string }) =>
+    api.post('/ai/suggest', data),
+  stopStream: (taskId: string) => api.post(`/ai/stop/${taskId}`),
 }

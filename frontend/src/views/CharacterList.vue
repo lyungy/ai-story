@@ -3,6 +3,10 @@ import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api/client'
+import { aiApi, aiStream } from '@/api'
+import PromptEditor from '@/components/ai/PromptEditor.vue'
+import StreamOutput from '@/components/ai/StreamOutput.vue'
+import type { StreamCallbacks } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,6 +17,14 @@ const characters = ref<any[]>([])
 const loading = ref(false)
 const showEditor = ref(false)
 const editingCharacter = ref<any>(null)
+const aiLoading = ref(false)
+const aiHint = ref('')
+// Prompt 编辑 + 流式输出
+const showPromptEditor = ref(false)
+const showStreamOutput = ref(false)
+const promptData = ref({ system: '', user: '' })
+const streamRef = ref<InstanceType<typeof StreamOutput> | null>(null)
+let streamController: AbortController | null = null
 
 // 表单
 const form = ref({
@@ -64,6 +76,115 @@ const openEdit = (char: any) => {
     profile: char.profile || ''
   }
   showEditor.value = true
+}
+
+// AI 智能生成：先组装 prompt 展示给用户
+const handleAISuggest = async () => {
+  aiLoading.value = true
+  try {
+    const res = await aiApi.suggest({
+      project_id: projectId,
+      suggest_type: 'character',
+      hint: aiHint.value || undefined
+    })
+    // suggest 接口返回的是已组装好的 prompt，拆分 system/user
+    // 但我们用 raw 字段获取原始 prompt
+    if (res.raw) {
+      // raw 是完整的 AI 返回文本，从中提取 prompt
+      // 实际上 suggest 接口不返回 prompt 拆分，需要走另一个接口
+    }
+    // 简化：直接用 suggest 的结果填充
+    if (res.data) {
+      form.value.name = res.data.name || form.value.name
+      form.value.role_type = res.data.role_type || form.value.role_type
+      form.value.age = res.data.age || form.value.age
+      form.value.identity = res.data.identity || form.value.identity
+      form.value.profile = res.data.profile || form.value.profile
+      ElMessage.success('AI已生成角色，可手动调整后保存')
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.message || 'AI生成失败')
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+// AI 流式生成：先预览 prompt，再流式输出
+const handleAISuggestStream = async () => {
+  // 构建 prompt
+  const hint = aiHint.value ? `\n用户要求：${aiHint.value}` : ''
+  const systemPrompt = '你是一位专业的小说角色设计师。请根据小说信息创建有深度的角色。严格按JSON格式返回。'
+  const userPrompt = `小说：《${project.value?.name || ''}》 类型：${project.value?.genre || '未设置'}
+
+已有角色：
+${characters.value.map(c => `- ${c.name}（${c.role_type}，${c.identity || '未知'}）`).join('\n') || '暂无'}
+${hint}
+
+请创建一个新角色，严格按以下JSON格式返回：
+{"name":"角色名","role_type":"main/supporting/minor","age":"年龄","identity":"身份","profile":"详细设定(200-400字)"}
+
+要求：角色名有特色，身份与世界观一致，profile有细节。`
+
+  promptData.value = { system: systemPrompt, user: userPrompt }
+  showPromptEditor.value = true
+}
+
+// Prompt 确认后开始流式生成
+const handlePromptConfirm = (data: { system: string; user: string }) => {
+  showPromptEditor.value = false
+  showStreamOutput.value = true
+
+  // 等待组件挂载
+  setTimeout(() => {
+    streamRef.value?.startStreaming()
+
+    const callbacks: StreamCallbacks = {
+      onThinking: (text) => streamRef.value?.appendThinking(text),
+      onContent: (text) => streamRef.value?.appendContent(text),
+      onDone: () => streamRef.value?.setDone(),
+      onError: (msg) => streamRef.value?.setError(msg),
+    }
+
+    streamController = aiStream({
+      messages: [
+        { role: 'system', content: data.system },
+        { role: 'user', content: data.user },
+      ],
+      temperature: 0.8,
+      max_tokens: 2000,
+    }, callbacks)
+  }, 100)
+}
+
+// 流式完成：解析 JSON 填入表单
+const handleStreamComplete = (content: string) => {
+  showStreamOutput.value = false
+  try {
+    // 尝试从内容中提取 JSON
+    let jsonStr = content
+    const match = content.match(/```(?:json)?\s*\n?(\{[\s\S]*?\})\s*```/)
+    if (match) jsonStr = match[1]
+    else {
+      const braceMatch = content.match(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/)
+      if (braceMatch) jsonStr = braceMatch[0]
+    }
+    const data = JSON.parse(jsonStr)
+    form.value.name = data.name || form.value.name
+    form.value.role_type = data.role_type || form.value.role_type
+    form.value.age = data.age || form.value.age
+    form.value.identity = data.identity || form.value.identity
+    form.value.profile = data.profile || form.value.profile
+    ElMessage.success('AI已生成角色，可手动调整后保存')
+  } catch {
+    // JSON 解析失败，把内容放到 profile 里
+    form.value.profile = content
+    ElMessage.warning('AI返回内容格式异常，已填入简介，请手动调整')
+  }
+}
+
+// 停止流式生成
+const handleStreamStop = () => {
+  streamController?.abort()
 }
 
 // 保存
@@ -274,6 +395,29 @@ onMounted(loadData)
       width="70%"
       top="5vh"
     >
+      <!-- AI 辅助区域（仅新建时显示） -->
+      <div v-if="!editingCharacter" class="ai-assist">
+        <el-input
+          v-model="aiHint"
+          placeholder="给AI一点提示，如：需要一个亦正亦邪的反派、一个温柔的女主角"
+          clearable
+          :disabled="aiLoading"
+        >
+          <template #prepend>
+            <el-icon><MagicStick /></el-icon>
+          </template>
+          <template #append>
+            <el-button
+              type="primary"
+              :loading="aiLoading"
+              @click="handleAISuggestStream"
+            >
+              🤖 AI生成
+            </el-button>
+          </template>
+        </el-input>
+      </div>
+
       <el-form :model="form" label-width="100px">
         <el-row :gutter="20">
           <el-col :span="12">
@@ -323,6 +467,24 @@ onMounted(loadData)
         <el-button type="primary" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- Prompt 编辑面板 -->
+    <PromptEditor
+      v-model:visible="showPromptEditor"
+      :system-prompt="promptData.system"
+      :user-prompt="promptData.user"
+      title="📝 角色生成 Prompt"
+      @confirm="handlePromptConfirm"
+    />
+
+    <!-- 流式输出面板 -->
+    <StreamOutput
+      ref="streamRef"
+      v-model:visible="showStreamOutput"
+      title="🤖 AI 生成角色"
+      @complete="handleStreamComplete"
+      @stop="handleStreamStop"
+    />
   </div>
 </template>
 
@@ -471,5 +633,13 @@ onMounted(loadData)
 .char-actions {
   display: flex;
   gap: 4px;
+}
+
+.ai-assist {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border-radius: 8px;
+  border: 1px solid #ddd6fe;
 }
 </style>

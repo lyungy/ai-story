@@ -77,11 +77,19 @@ const handleCreate = async () => {
     })
     
     // 2. 创建世界观
-    if (form.world_type || form.core_rules) {
+    if (form.world_type) {
+      await api.post(`/projects/${project.id}/worldbuilding`, {
+        category: 'basics',
+        title: '基础设定',
+        content: `作品类型：${form.genre || '未设置'}\n世界类型：${form.world_type}`,
+        is_core: true
+      })
+    }
+    if (form.core_rules) {
       await api.post(`/projects/${project.id}/worldbuilding`, {
         category: 'rules',
         title: '核心规则',
-        content: `世界类型：${form.world_type}\n\n核心规则：\n${form.core_rules}\n\n力量体系：\n${form.power_system}`,
+        content: `核心规则：\n${form.core_rules}${form.power_system ? '\n\n力量体系：\n' + form.power_system : ''}`,
         is_core: true
       })
     }

@@ -13,6 +13,7 @@ const stats = ref(null)
 const chapters = ref([])
 const characters = ref([])
 const foreshadowing = ref([])
+const worldItems = ref([])
 const loading = ref(true)
 
 // 批量选择
@@ -24,12 +25,13 @@ const loadData = async () => {
   loading.value = true
   try {
     // 并行加载所有数据
-    const [projectData, statsData, chaptersData, charactersData, foreshadowingData] = await Promise.all([
+    const [projectData, statsData, chaptersData, charactersData, foreshadowingData, worldData] = await Promise.all([
       api.get(`/projects/${projectId}`),
       api.get(`/projects/${projectId}/stats`),
       api.get(`/projects/${projectId}/chapters`),
       api.get(`/projects/${projectId}/characters`),
-      api.get(`/projects/${projectId}/foreshadowing`)
+      api.get(`/projects/${projectId}/foreshadowing`),
+      api.get(`/projects/${projectId}/worldbuilding`)
     ])
     
     project.value = projectData
@@ -37,6 +39,7 @@ const loadData = async () => {
     chapters.value = chaptersData
     characters.value = charactersData
     foreshadowing.value = foreshadowingData
+    worldItems.value = worldData
   } catch (error) {
     ElMessage.error(error?.message || '加载项目数据失败')
     console.error(error)
@@ -323,6 +326,28 @@ onMounted(loadData)
           <el-empty v-else description="暂无角色" :image-size="60" />
         </el-card>
         
+        <!-- 世界观面板 -->
+        <el-card class="panel">
+          <template #header>
+            <div class="panel-header">
+              <span>🌍 世界观</span>
+              <el-button text size="small" @click="router.push(`/projects/${projectId}/worldbuilding`)">
+                查看全部
+              </el-button>
+            </div>
+          </template>
+          
+          <div class="world-list" v-if="worldItems.length > 0">
+            <div v-for="item in worldItems.slice(0, 5)" :key="item.id" class="world-item">
+              <el-tag size="small" :type="item.is_core ? 'danger' : 'info'">
+                {{ item.category }}
+              </el-tag>
+              <span class="world-title">{{ item.title }}</span>
+            </div>
+          </div>
+          <el-empty v-else description="暂无世界观设定" :image-size="60" />
+        </el-card>
+        
         <!-- 伏笔面板 -->
         <el-card class="panel">
           <template #header>
@@ -556,6 +581,27 @@ onMounted(loadData)
       font-size: 12px;
       color: #909399;
     }
+  }
+}
+
+.world-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.world-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  
+  .world-title {
+    flex: 1;
+    font-size: 14px;
+    color: #303133;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

@@ -232,6 +232,19 @@ async def update_plot_progress(
     )
 
 
+@router.delete("/plot-progress/{progress_id}")
+async def delete_plot_progress(progress_id: int, db: AsyncSession = Depends(get_db)):
+    """删除情节进展"""
+    result = await db.execute(select(PlotProgress).where(PlotProgress.id == progress_id))
+    progress = result.scalar_one_or_none()
+    if not progress:
+        raise HTTPException(status_code=404, detail="情节进展不存在")
+    await db.delete(progress)
+    await db.commit()
+    logger.info(f"🗑️ 删除情节进展: {progress_id}")
+    return {"success": True, "message": "情节进展已删除"}
+
+
 # ==================== 伏笔追踪 API ====================
 
 @router.get("/projects/{project_id}/foreshadowing", response_model=list[ForeshadowingResponse])

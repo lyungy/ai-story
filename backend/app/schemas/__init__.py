@@ -34,6 +34,8 @@ class ProjectResponse(BaseModel):
     genre: Optional[str] = None
     target_word_count: int
     status: str
+    chapter_count: int = 0
+    current_word_count: int = 0
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -113,6 +115,7 @@ class CharacterResponse(BaseModel):
     role_type: str
     age: Optional[str] = None
     identity: Optional[str] = None
+    profile: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

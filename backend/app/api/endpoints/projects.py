@@ -1,22 +1,51 @@
 """项目API"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.core.database import get_db
-from app.models import Project
+from app.models import Project, Chapter
 from app.schemas import ProjectCreate, ProjectUpdate, ProjectResponse
 from app.core.logger import logger
 
 router = APIRouter()
 
 
-@router.get("/projects", response_model=list[ProjectResponse])
+@router.get("/projects")
 async def list_projects(db: AsyncSession = Depends(get_db)):
-    """获取项目列表"""
+    """获取项目列表（含章节统计）"""
     result = await db.execute(select(Project).order_by(Project.updated_at.desc()))
     projects = result.scalars().all()
-    return projects
+
+    # 批量查询所有项目的章节统计
+    stats_result = await db.execute(
+        select(
+            Chapter.project_id,
+            func.count(Chapter.id).label('chapter_count'),
+            func.coalesce(func.sum(Chapter.word_count), 0).label('total_words'),
+        ).group_by(Chapter.project_id)
+    )
+    stats_map = {
+        row.project_id: {'chapter_count': row.chapter_count, 'total_words': row.total_words}
+        for row in stats_result.all()
+    }
+
+    return [
+        {
+            'id': p.id,
+            'name': p.name,
+            'description': p.description,
+            'author': p.author,
+            'genre': p.genre,
+            'target_word_count': p.target_word_count,
+            'status': p.status,
+            'chapter_count': stats_map.get(p.id, {}).get('chapter_count', 0),
+            'current_word_count': stats_map.get(p.id, {}).get('total_words', 0),
+            'created_at': p.created_at,
+            'updated_at': p.updated_at,
+        }
+        for p in projects
+    ]
 
 
 @router.post("/projects", response_model=ProjectResponse)
