@@ -107,14 +107,23 @@ const generateWorld = () => {
 }
 
 // ==================== AI 角色 ====================
-const generateCharacter = (roleType: 'main' | 'supporting') => {
+const characterRoleMap: Record<string, { role: string; extra: string }> = {
+  protagonist: { role: 'main', extra: '请创建一个男性主角，要有鲜明的特点和成长弧线。' },
+  heroine: { role: 'main', extra: '请创建一个女性角色，作为女主/女主角，要有独立的性格和魅力。' },
+  villain: { role: 'supporting', extra: '请创建一个反派/对抗者角色，要有合理的动机和威胁感。' },
+}
+
+const generateCharacter = () => {
   characterLoading.value = true
-  pendingStreamType = `character_${activeCharacterTab.value}`
+  const tab = activeCharacterTab.value
+  pendingStreamType = `character_${tab}`
+  const roleInfo = characterRoleMap[tab]
+  const mergedHint = [roleInfo.extra, characterHint.value].filter(Boolean).join('\n')
   showStreamOutput.value = true
   setTimeout(() => {
     streamRef.value?.startStreaming()
     streamController = initSuggestStream(
-      { suggest_type: 'character', project_name: form.name, description: form.description, genre: form.genre, hint: characterHint.value || undefined, existing_world: worldItems.value.length > 0 ? worldItems.value : undefined, role_type: roleType },
+      { suggest_type: 'character', project_name: form.name, description: form.description, genre: form.genre, hint: mergedHint, existing_world: worldItems.value.length > 0 ? worldItems.value : undefined, role_type: roleInfo.role },
       { onThinking: (t) => streamRef.value?.appendThinking(t), onContent: (t) => streamRef.value?.appendContent(t), onDone: () => streamRef.value?.setDone(), onError: (m) => streamRef.value?.setError(m) }
     )
   }, 100)
@@ -443,7 +452,7 @@ const summaryText = computed(() => {
               <div class="char-panel">
                 <div class="char-toolbar">
                   <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
-                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_protagonist'" @click="generateCharacter('main')" round>
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_protagonist'" @click="generateCharacter()" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
@@ -470,7 +479,7 @@ const summaryText = computed(() => {
               <div class="char-panel">
                 <div class="char-toolbar">
                   <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
-                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_heroine'" @click="generateCharacter('supporting')" round>
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_heroine'" @click="generateCharacter()" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
@@ -497,7 +506,7 @@ const summaryText = computed(() => {
               <div class="char-panel">
                 <div class="char-toolbar">
                   <el-input v-model="characterHint" placeholder="给 AI 的补充要求..." clearable size="small" style="flex: 1" />
-                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_villain'" @click="generateCharacter('supporting')" round>
+                  <el-button type="primary" :loading="characterLoading && pendingStreamType === 'character_villain'" @click="generateCharacter()" round>
                     🤖 AI 辅助生成
                   </el-button>
                 </div>
@@ -642,7 +651,7 @@ const summaryText = computed(() => {
       </div>
     </div>
 
-    <StreamOutput ref="streamRef" v-model:visible="showStreamOutput" :title="pendingStreamType === 'worldbuilding' ? '🌍 AI 构建世界观' : '👤 AI 生成角色'" @complete="handleStreamComplete" @stop="handleStreamStop" />
+    <StreamOutput ref="streamRef" v-model:visible="showStreamOutput" :title="pendingStreamType === 'worldbuilding' ? '🌍 AI 构建世界观' : pendingStreamType === 'outline' ? '📋 AI 生成章节大纲' : '👤 AI 生成角色'" @complete="handleStreamComplete" @stop="handleStreamStop" />
   </div>
 </template>
 
