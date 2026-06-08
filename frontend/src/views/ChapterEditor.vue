@@ -918,7 +918,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
           </div>
 
           <!-- 创作笔记 -->
-          <div class="section" v-if="chapter.notes">
+          <div class="section" v-if="chapter?.notes">
             <div class="section-title">
               <span class="icon">📋</span>
               <span>创作笔记</span>
