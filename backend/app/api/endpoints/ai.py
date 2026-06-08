@@ -694,3 +694,183 @@ async def stop_stream(task_id: str):
         logger.info(f"⏹ 停止生成: task={task_id}")
         return {"success": True, "message": "已停止生成"}
     return {"success": False, "message": "任务不存在或已完成"}
+
+
+# ==================== 项目创建向导 AI 建议 ====================
+
+class AIInitSuggestRequest(BaseModel):
+    """项目创建向导 AI 建议请求（无需 project_id）"""
+    suggest_type: str = Field(..., description="建议类型: worldbuilding / character")
+    project_name: str = Field(..., description="小说名称")
+    description: str = Field('', description="小说简介")
+    genre: str = Field('都市', description="小说类型")
+    hint: Optional[str] = Field(None, description="用户补充要求")
+    existing_world: Optional[list[dict]] = Field(None, description="已确认的世界观列表（character 类型用）")
+    role_type: Optional[str] = Field('main', description="角色类型: main / supporting")
+
+
+WIZARD_WORLD_PROMPT = """你是一位专业的小说世界观架构师。请根据以下小说信息，构建完整的世界观体系。
+
+小说信息：
+- 书名：{project_name}
+- 类型：{genre}
+- 简介：{description}
+
+{hint}
+
+请构建尽可能全面的世界观，严格按以下JSON格式返回（不要返回其他内容）：
+```json
+{{
+  "world_items": [
+    {{
+      "category": "basics",
+      "title": "基础设定标题",
+      "content": "详细内容（100-200字），包含具体的规则、描述、数据",
+      "is_core": true
+    }},
+    {{
+      "category": "rules",
+      "title": "核心规则标题",
+      "content": "详细内容",
+      "is_core": true
+    }},
+    {{
+      "category": "society",
+      "title": "社会结构标题",
+      "content": "详细内容",
+      "is_core": false
+    }},
+    {{
+      "category": "locations",
+      "title": "关键地点标题",
+      "content": "详细内容",
+      "is_core": false
+    }},
+    {{
+      "category": "items",
+      "title": "重要物品标题",
+      "content": "详细内容",
+      "is_core": false
+    }}
+  ]
+}}
+```
+
+要求：
+1. 根据小说类型和简介，推断需要哪些世界观维度，内容要贴合故事背景
+2. basics 和 rules 标记 is_core=true
+3. 每条 content 要具体、有画面感，不要空泛描述
+4. 至少覆盖 basics / rules / society / locations / items 五个维度
+5. 如果小说有特殊体系（修仙/科技/魔法），增加对应维度的条目
+6. 每条 title 要简洁有力，content 要有实质性设定"""
+
+WIZARD_CHARACTER_PROMPT = """你是一位专业的小说角色设计师。请根据以下小说信息，创建一个有深度的角色。
+
+小说信息：
+- 书名：{project_name}
+- 类型：{genre}
+- 简介：{description}
+
+已确认的世界观设定：
+{world_summary}
+
+{hint}
+
+请严格按以下JSON格式返回（不要返回其他内容）：
+```json
+{{
+  "name": "角色名",
+  "role_type": "{role_type}",
+  "age": "年龄",
+  "identity": "身份/职业",
+  "profile": "详细的人物设定（200-400字），包含外貌、性格、背景故事、能力、弱点、口头禅等"
+}}
+```
+
+要求：
+1. 角色名要符合小说风格和世界观
+2. 身份要与世界观设定一致，能融入故事背景
+3. profile 要有细节，便于后续写作引用
+4. 角色要有鲜明的特点和内在冲突"""
+
+
+@router.post("/init-suggest")
+async def ai_init_suggest(request: AIInitSuggestRequest):
+    """项目创建向导 AI 建议（SSE 流式，无需 project_id）"""
+    provider_name = config.llm.default_provider
+    model_id = config.llm.default_model
+
+    if not provider_name or not model_id:
+        raise HTTPException(status_code=400, detail="未配置AI提供商")
+
+    hint_text = f"\n用户要求：{request.hint}" if request.hint else ""
+
+    if request.suggest_type == "worldbuilding":
+        prompt = WIZARD_WORLD_PROMPT.format(
+            project_name=request.project_name,
+            genre=request.genre,
+            description=request.description or '暂无简介',
+            hint=hint_text,
+        )
+    elif request.suggest_type == "character":
+        # 组装世界观摘要
+        if request.existing_world:
+            world_summary = "\n".join(
+                f"- [{w.get('category', '')}] {w.get('title', '')}: {(w.get('content', ''))[:100]}"
+                for w in request.existing_world
+            )
+        else:
+            world_summary = "暂无"
+
+        prompt = WIZARD_CHARACTER_PROMPT.format(
+            project_name=request.project_name,
+            genre=request.genre,
+            description=request.description or '暂无简介',
+            world_summary=world_summary,
+            role_type=request.role_type or 'main',
+            hint=hint_text,
+        )
+    else:
+        raise HTTPException(status_code=400, detail=f"不支持的建议类型: {request.suggest_type}")
+
+    task_id = str(uuid.uuid4())[:8]
+    logger.info(f"📡 项目向导 AI 建议: task={task_id}, type={request.suggest_type}, name={request.project_name}")
+
+    messages = [
+        {"role": "system", "content": "你是一位专业的小说架构师。请根据提供的信息生成内容。严格按JSON格式返回。"},
+        {"role": "user", "content": prompt},
+    ]
+
+    async def event_generator():
+        try:
+            async for event in ai_service.stream(
+                provider_name=provider_name,
+                model_id=model_id,
+                messages=messages,
+                temperature=0.8,
+                max_tokens=4000,
+            ):
+                task = _running_tasks.get(task_id)
+                if task and task.cancelled():
+                    yield f"event: error\ndata: {json.dumps({'content': '已停止生成'})}\n\n"
+                    return
+                event_type = event.get("type", "content")
+                yield f"event: {event_type}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except asyncio.CancelledError:
+            yield f"event: error\ndata: {json.dumps({'content': '已停止生成'})}\n\n"
+        except Exception as e:
+            logger.error(f"❌ 向导 AI 建议异常: {e}", exc_info=True)
+            yield f"event: error\ndata: {json.dumps({'content': str(e)}, ensure_ascii=False)}\n\n"
+        finally:
+            _running_tasks.pop(task_id, None)
+
+    response = StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Task-Id": task_id,
+        }
+    )
+    return response

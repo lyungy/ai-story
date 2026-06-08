@@ -190,3 +190,85 @@ export const aiApi = {
     api.post('/ai/suggest', data),
   stopStream: (taskId: string) => api.post(`/ai/stop/${taskId}`),
 }
+
+/**
+ * 项目创建向导 AI 建议（SSE 流式，无需 project_id）
+ */
+export function initSuggestStream(
+  data: {
+    suggest_type: 'worldbuilding' | 'character'
+    project_name: string
+    description?: string
+    genre?: string
+    hint?: string
+    existing_world?: Array<{ category: string; title: string; content: string; is_core: boolean }>
+    role_type?: string
+  },
+  callbacks: StreamCallbacks
+): AbortController {
+  const controller = new AbortController()
+
+  ;(async () => {
+    try {
+      const baseURL = api.defaults.baseURL || ''
+      const resp = await fetch(`${baseURL}/ai/init-suggest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: controller.signal,
+      })
+
+      if (!resp.ok) {
+        const text = await resp.text()
+        callbacks.onError?.(`请求失败: ${resp.status} ${text}`)
+        return
+      }
+
+      const reader = resp.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        let eventType = ''
+        for (const line of lines) {
+          if (line.startsWith('event: ')) {
+            eventType = line.slice(7).trim()
+          } else if (line.startsWith('data: ')) {
+            try {
+              const payload: StreamEvent = JSON.parse(line.slice(6))
+              switch (eventType || payload.type) {
+                case 'thinking':
+                  callbacks.onThinking?.(payload.content)
+                  break
+                case 'content':
+                  callbacks.onContent?.(payload.content)
+                  break
+                case 'done':
+                  callbacks.onDone?.(payload.usage)
+                  return
+                case 'error':
+                  callbacks.onError?.(payload.content)
+                  return
+              }
+            } catch {}
+            eventType = ''
+          }
+        }
+      }
+      callbacks.onDone?.()
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        callbacks.onError?.(err.message || '流式连接异常')
+      }
+    }
+  })()
+
+  return controller
+}
