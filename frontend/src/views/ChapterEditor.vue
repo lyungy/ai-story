@@ -1,324 +1,105 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { marked } from 'marked'
 import api from '@/api/client'
-import { aiStream } from '@/api'
 import PromptEditor from '@/components/ai/PromptEditor.vue'
 import StreamOutput from '@/components/ai/StreamOutput.vue'
-import type { StreamCallbacks } from '@/api'
+import {
+  useChapterData,
+  useAutoSave,
+  useAIStream,
+  useSelectionToolbar,
+  usePlotProgress,
+} from '@/composables'
 
 const route = useRoute()
 const router = useRouter()
-const projectId = route.params.projectId
-const chapterId = route.params.chapterId
+const projectId = route.params.projectId as string
+const chapterId = route.params.chapterId as string
 const isCreateMode = computed(() => !chapterId || chapterId === 'new')
 
-const project = ref(null)
-const chapter = ref(null)
-const prevChapter = ref<any>(null)  // 上一章（用于参考）
-const showRefPanel = ref(true)  // 参考面板折叠状态
-const characters = ref([])
-const foreshadowing = ref([])
-const foreshadowFilter = ref<'relevant' | 'all'>('relevant')
+// ==================== Composables ====================
 
-// 过滤伏笔：本章相关 vs 全部
-const filteredForeshadowing = computed(() => {
-  if (foreshadowFilter.value === 'all') return foreshadowing.value
-  const chNum = chapter.value?.chapter_number
-  if (!chNum) return foreshadowing.value
-  return (foreshadowing.value as any[]).filter(f => {
-    // 埋设章节 = 当前章
-    if (f.setup_chapter_id === chapter.value?.id) return true
-    // 预计回收范围包含当前章号
-    if (f.expected_recycle) {
-      const rec = f.expected_recycle
-      // 提取所有数字，精确匹配章号
-      const nums = rec.match(/\d+/g)?.map(Number) || []
-      if (nums.includes(chNum)) return true
-      // 范围匹配：5-8、5~8
-      const rangeMatch = rec.match(/(\d+)\s*[-~]\s*(\d+)/)
-      if (rangeMatch && chNum >= parseInt(rangeMatch[1]) && chNum <= parseInt(rangeMatch[2])) return true
-    }
-    return false
-  })
-})
-const worldbuilding = ref<any[]>([])
-const plotProgress = ref<any[]>([])  // 最近的情节进展
+const {
+  project, chapter, prevChapter, characters, foreshadowing,
+  plotProgress, templates, loading,
+  foreshadowFilter, filteredForeshadowing, loadData,
+} = useChapterData(projectId, chapterId, isCreateMode)
+
+const { saving, saveStatus, handleSave, autoSaveIfCreate } = useAutoSave(
+  projectId, chapterId, isCreateMode, chapter,
+)
+
+const {
+  generating, showPromptEditor, showStreamOutput, showPromptPreview,
+  promptPreviewData, promptData, streamRef,
+  setPendingStreamType, getPendingStreamType,
+  handleAIGenerate, handlePromptConfirm: _handlePromptConfirm,
+  handleStreamComplete: _handleStreamComplete, handleStreamStop,
+  handlePreviewPrompt, handleSimpleGenerate,
+} = useAIStream(projectId, chapter, isCreateMode, autoSaveIfCreate)
+
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+
+const {
+  selectionToolbar, showRewritePreview, rewritePreviewData, rewritePreviewEditable,
+  rewriteTypeLabel, onMouseUp, checkSelection, aiRewrite, handleRewriteComplete,
+  confirmRewrite, cancelRewrite,
+} = useSelectionToolbar(chapter, textareaRef, streamRef, showStreamOutput, setPendingStreamType)
+
+const {
+  showProgressDialog, progressForm, progressAIHint, progressAILoading,
+  openProgressDialog, handleProgressAIGenerate: _handleProgressAIGenerate,
+  handlePromptConfirmPlotProgress, handleStreamCompletePlotProgress,
+  handleSaveProgress, handleRecordProgress,
+} = usePlotProgress(projectId, chapter, characters, foreshadowing, project, autoSaveIfCreate, streamRef, showStreamOutput, setPendingStreamType)
+
+// ==================== UI 状态 ====================
+
+const showPreview = ref(false)
+const showContextPanel = ref(false)
+const showRefPanel = ref(true)
+const isFullscreen = ref(false)
 
 // 角色详情抽屉
 const showCharDrawer = ref(false)
 const selectedChar = ref<any>(null)
+const expandedCharId = ref<number | null>(null)
 const openCharDrawer = (char: any) => {
   selectedChar.value = char
   showCharDrawer.value = true
 }
-const expandedCharId = ref<number | null>(null)  // 展开的角色 ID
-const templates = ref([])
-const loading = ref(true)
-const generating = ref(false)
-const showPreview = ref(false)
-const showPromptEditor = ref(false)
-const showStreamOutput = ref(false)
-const promptData = ref({ system: '', user: '' })
-const streamRef = ref<InstanceType<typeof StreamOutput> | null>(null)
-let streamController: AbortController | null = null
-let pendingStreamType = ''
-// 情节进展
-const showProgressDialog = ref(false)
-const progressForm = ref({
-  core_event: '',
-  plot_status: '',
-  character_changes: '',
-  foreshadowing_ops: '',
-  mood: ''
-})
-const progressAIHint = ref('')
-const progressAILoading = ref(false)
-const showContextPanel = ref(false)
-const showPromptPreview = ref(false)
-const promptPreviewData = ref(null)
-const isFullscreen = ref(false)
-const saving = ref(false)
-const saveStatus = ref<'saved' | 'saving' | 'unsaved' | 'idle'>('idle')
-let lastSavedContent = ''
-let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
-let isDirty = false
 
-// 加载数据
-const loadData = async () => {
-  loading.value = true
-  try {
-    if (isCreateMode.value) {
-      // 新建模式：只加载项目信息，初始化空章节
-      const [projectData, charactersData, foreshadowingData, ppData] = await Promise.all([
-        api.get(`/projects/${projectId}`),
-        api.get(`/projects/${projectId}/characters`),
-        api.get(`/projects/${projectId}/foreshadowing`),
-        api.get(`/projects/${projectId}/plot-progress`).catch(() => []),
-      ])
-      project.value = projectData
-      characters.value = charactersData
-      foreshadowing.value = foreshadowingData
-      plotProgress.value = (ppData || []).slice(-5).reverse()  // 最近5条
-      templates.value = []
-      // 获取已有章节数，自动计算下一章号
-      const chapters = await api.get(`/projects/${projectId}/chapters`)
-      const nextNum = chapters.length > 0 ? Math.max(...chapters.map(c => c.chapter_number)) + 1 : 1
-      chapter.value = {
-        chapter_number: nextNum,
-        volume_number: 1,
-        title: '',
-        content: '',
-        status: 'draft'
-      }
-    } else {
-      // 编辑模式：加载全部数据
-      const [projectData, chapterData, charactersData, foreshadowingData, templatesData, ppData] = await Promise.all([
-        api.get(`/projects/${projectId}`),
-        api.get(`/chapters/${chapterId}`),
-        api.get(`/projects/${projectId}/characters`),
-        api.get(`/projects/${projectId}/foreshadowing`),
-        api.get('/templates', { params: { category: 'prompt' } }),
-        api.get(`/projects/${projectId}/plot-progress`).catch(() => []),
-      ])
-      
-      project.value = projectData
-      chapter.value = chapterData
-      characters.value = charactersData
-      foreshadowing.value = foreshadowingData
-      plotProgress.value = (ppData || []).slice(-5).reverse()  // 最近5条
-      templates.value = templatesData
+// ==================== 胶水逻辑 ====================
 
-      // 加载上一章结尾（参考用）
-      if (chapterData.chapter_number > 1) {
-        try {
-          const allChapters = await api.get(`/projects/${projectId}/chapters`)
-          const prev = allChapters.find((c: any) => c.chapter_number === chapterData.chapter_number - 1)
-          if (prev) {
-            const prevDetail = await api.get(`/chapters/${prev.id}`)
-            prevChapter.value = {
-              chapter_number: prevDetail.chapter_number,
-              title: prevDetail.title,
-              ending: (prevDetail.content || '').slice(-800),
-            }
-          }
-        } catch { /* 非关键路径，静默失败 */ }
-      }
-    }
-  } catch (error) {
-    ElMessage.error(error?.message || '加载数据失败')
-    console.error(error)
-  } finally {
-    loading.value = false
-  }
-}
-
-// 保存章节
-const handleSave = async () => {
-  if (!chapter.value.title?.trim()) {
-    ElMessage.warning('请输入章节标题')
-    return
-  }
-  saving.value = true
-  try {
-    if (isCreateMode.value) {
-      // 新建模式：创建后跳转到编辑页
-      const result = await api.post(`/projects/${projectId}/chapters`, {
-        chapter_number: chapter.value.chapter_number,
-        volume_number: chapter.value.volume_number,
-        title: chapter.value.title,
-        content: chapter.value.content || '',
-        blueprint: chapter.value.blueprint || ''
-      })
-      ElMessage.success('章节创建成功')
-      router.replace(`/projects/${projectId}/chapters/${result.id}`)
-    } else {
-      // 编辑模式：更新
-      await api.put(`/chapters/${chapterId}`, {
-        title: chapter.value.title,
-        content: chapter.value.content,
-        notes: chapter.value.notes || '',
-        blueprint: chapter.value.blueprint || ''
-      })
-      lastSavedContent = chapter.value.content || ''
-      isDirty = false
-      saveStatus.value = 'saved'
-      ElMessage.success('保存成功')
-    }
-  } catch (error) {
-    ElMessage.error(error?.message || '保存失败')
-  } finally {
-    saving.value = false
-  }
-}
-
-// 新建模式下自动保存，返回 chapter_id
-// 不调 router.replace()，避免组件重建丢失 AI 生成结果
-const autoSaveIfCreate = async (): Promise<number | null> => {
-  if (!isCreateMode.value) return parseInt(chapterId as string)
-  if (!chapter.value.title?.trim()) {
-    ElMessage.warning('请先输入章节标题')
-    return null
-  }
-  try {
-    const result = await api.post(`/projects/${projectId}/chapters`, {
-      chapter_number: chapter.value.chapter_number,
-      volume_number: chapter.value.volume_number,
-      title: chapter.value.title,
-      content: chapter.value.content || ''
-    })
-    return result.id
-  } catch (error) {
-    ElMessage.error('自动保存失败，请先手动保存')
-    return null
-  }
-}
-
-// 使用完整Prompt组装的AI生成（流式）
-const handleAIGenerate = async (type = 'generate') => {
-  const prompts = {
-    generate: '请生成本章的完整内容',
-    continue: '请从当前位置继续写下去',
-    rewrite: '请重写选中的段落，使其更加生动',
-    dialogue: '请为以下场景生成对话'
-  }
-
-  try {
-    const { value: userInput } = await ElMessageBox.prompt(
-      prompts[type] + '\n\n可以添加额外的要求或提示：',
-      'AI生成（完整上下文）',
-      {
-        confirmButtonText: '下一步：预览Prompt',
-        cancelButtonText: '取消',
-        inputType: 'textarea',
-        inputPlaceholder: '可选：添加特殊要求...',
-        inputValue: type === 'continue' ? '从上一章结尾自然衔接，继续写下去' : ''
-      }
-    )
-
-    if (userInput === undefined) return
-
-    // 新建模式下自动保存
-    const cid = await autoSaveIfCreate()
-    if (!cid) return
-
-    generating.value = true
-    // 调用 preview-prompt 获取组装好的 prompt
-    const preview = await api.post('/ai/preview-prompt', {
-      project_id: parseInt(projectId),
-      chapter_id: cid,
-      provider: 'MiMo',
-      model: 'mimo-v2.5-pro',
-      user_input: userInput,
-      preview_only: true
-    })
-
-    if (!preview.success) {
-      ElMessage.error('获取Prompt失败')
-      return
-    }
-
-    // 保存生成类型，用于完成后插入方式
-    pendingStreamType = type
-    promptData.value = {
-      system: preview.data.system,
-      user: preview.data.user,
-    }
-    showPromptEditor.value = true
-  } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error(error?.message || '生成失败')
-    }
-  } finally {
-    generating.value = false
-  }
-}
-
-// Prompt 确认后开始流式生成（根据 pendingStreamType 分发）
+// Prompt 确认后分发
 const handlePromptConfirm = (data: { system: string; user: string }) => {
-  if (pendingStreamType === 'plot_progress') {
+  if (getPendingStreamType() === 'plot_progress') {
     handlePromptConfirmPlotProgress(data)
     return
   }
-
-  showPromptEditor.value = false
-  showStreamOutput.value = true
-
-  setTimeout(() => {
-    streamRef.value?.startStreaming()
-
-    streamController = aiStream({
-      messages: [
-        { role: 'system', content: data.system },
-        { role: 'user', content: data.user },
-      ],
-      temperature: 0.7,
-      max_tokens: 64000,
-    }, {
-      onThinking: (text) => streamRef.value?.appendThinking(text),
-      onContent: (text) => streamRef.value?.appendContent(text),
-      onDone: () => streamRef.value?.setDone(),
-      onError: (msg) => streamRef.value?.setError(msg),
-    })
-  }, 100)
+  _handlePromptConfirm(data)
 }
 
-// 流式完成：根据类型分发
+// 流式完成后分发
 const handleStreamComplete = (content: string) => {
-  if (pendingStreamType === 'plot_progress') {
+  const streamType = getPendingStreamType()
+
+  if (streamType === 'plot_progress') {
     handleStreamCompletePlotProgress(content)
     return
   }
-  if (pendingStreamType === 'rewrite') {
+  if (streamType === 'rewrite') {
     handleRewriteComplete(content)
     return
   }
 
+  // 正文生成（generate / continue）
   showStreamOutput.value = false
 
-  // 分离正文和创作笔记（以 --- + ## 创作笔记 为分隔）
+  // 分离正文和创作笔记
   let mainContent = content
   let notes = ''
   const noteMatch = content.match(/\n\n---\s*\n+##\s*创作笔记[\s\S]*$/)
@@ -327,7 +108,7 @@ const handleStreamComplete = (content: string) => {
     notes = noteMatch[0].replace(/^\n*---\s*\n+##\s*创作笔记\s*\n*/, '').trim()
   }
 
-  if (pendingStreamType === 'continue') {
+  if (streamType === 'continue') {
     chapter.value.content = (chapter.value.content || '') + '\n\n' + mainContent
   } else {
     chapter.value.content = mainContent
@@ -338,442 +119,77 @@ const handleStreamComplete = (content: string) => {
   } else {
     ElMessage.success(`生成完成，共 ${mainContent.length} 字`)
   }
-  // 新建模式：跳转到编辑模式
+
   if (isCreateMode.value) {
-    const cid = autoSaveIfCreate()
-    if (cid && typeof cid === 'object' && cid.then) {
-      cid.then(id => { if (id) router.replace(`/projects/${projectId}/chapters/${id}`) })
-    }
-  }
-}
-
-const handleStreamStop = () => streamController?.abort()
-
-// 预览Prompt
-const handlePreviewPrompt = async () => {
-  try {
-    // 新建模式下自动保存
-    const cid = await autoSaveIfCreate()
-    if (!cid) return
-
-    generating.value = true
-    
-    const result = await api.post('/ai/preview-prompt', {
-      project_id: parseInt(projectId),
-      chapter_id: cid,
-      provider: 'MiMo',
-      model: 'mimo-v2.5-pro',
-      preview_only: true
+    autoSaveIfCreate().then((id) => {
+      if (id) router.replace(`/projects/${projectId}/chapters/${id}`)
     })
-    
-    if (result.success) {
-      promptPreviewData.value = result.data
-      showPromptPreview.value = true
-      // 新建模式：预览成功后跳转到编辑模式
-      if (isCreateMode.value && cid) {
-        router.replace(`/projects/${projectId}/chapters/${cid}`)
-      }
-    }
-  } catch (error) {
-    ElMessage.error(error?.message || '预览失败')
-  } finally {
-    generating.value = false
   }
 }
 
-// 简单模式AI生成（流式）
-const handleSimpleGenerate = async () => {
-  try {
-    const { value: input } = await ElMessageBox.prompt(
-      '请输入提示词：',
-      'AI生成（简单模式）',
-      {
-        confirmButtonText: '下一步：预览Prompt',
-        cancelButtonText: '取消',
-        inputType: 'textarea',
-      }
-    )
-
-    if (input === undefined) return
-
-    pendingStreamType = 'generate'
-    promptData.value = {
-      system: '你是一位专业的小说写作助手。请根据用户的要求生成高质量的小说内容。使用Markdown格式输出。',
-      user: input,
-    }
+// 情节进展 AI 生成（需要设置 promptData 并打开 PromptEditor）
+const handleProgressAIGenerate = async () => {
+  const prompt = await _handleProgressAIGenerate()
+  if (prompt) {
+    promptData.value = prompt
     showPromptEditor.value = true
-  } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error(error?.message || '生成失败')
-    }
   }
 }
 
 // 标记完成
 const handleMarkComplete = async () => {
   try {
-    await api.put(`/chapters/${chapterId}`, {
-      status: 'completed'
-    })
+    await api.put(`/chapters/${chapterId}`, { status: 'completed' })
     chapter.value.status = 'completed'
     ElMessage.success('已标记为完成')
-
-    // 提醒记录情节进展
     try {
       await ElMessageBox.confirm(
         '章节已完成！是否现在记录情节进展？\n\n情节进展会作为后续章节生成的上下文，帮助 AI 保持故事连贯性。',
         '📝 记录情节进展',
-        {
-          confirmButtonText: '记录情节进展',
-          cancelButtonText: '稍后再说',
-          type: 'info',
-        }
+        { confirmButtonText: '记录情节进展', cancelButtonText: '稍后再说', type: 'info' },
       )
       openProgressDialog()
-    } catch {
-      // 用户点了「稍后再说」，不做任何事
-    }
-  } catch (error) {
+    } catch { /* 稍后再说 */ }
+  } catch (error: any) {
     ElMessage.error(error?.message || '操作失败')
   }
 }
 
-// 打开情节进展对话框
-const openProgressDialog = () => {
-  progressForm.value = {
-    core_event: '',
-    plot_status: '',
-    character_changes: '',
-    foreshadowing_ops: '',
-    mood: ''
-  }
-  progressAIHint.value = ''
-  showProgressDialog.value = true
-}
+// ==================== 工具函数 ====================
 
-// AI 生成情节进展（流式）
-const handleProgressAIGenerate = async () => {
-  const cid = await autoSaveIfCreate()
-  if (!cid) return
-
-  const hint = progressAIHint.value ? `\n用户要求：${progressAIHint.value}` : ''
-  const chars = (characters.value as any[]).map(c => `- ${c.name}（${c.role_type}，${c.identity || '未知'}）`).join('\n') || '暂无'
-  const fs = (foreshadowing.value as any[]).map(f => `- ${f.code}: ${f.description}（${f.status}）`).join('\n') || '暂无'
-
-  promptData.value = {
-    system: '你是一位专业的小说编辑。请阅读章节内容，提取情节进展信息。严格按JSON格式返回。',
-    user: `小说：《${(project.value as any)?.name || ''}》 类型：${(project.value as any)?.genre || '未设置'}
-
-章节：第${(chapter.value as any)?.chapter_number || '?'}章 ${(chapter.value as any)?.title || '未命名'}
-字数：${(chapter.value as any)?.content?.length || 0}字
-
-章节内容（前6000字）：
-${((chapter.value as any)?.content || '').substring(0, 6000)}
-
-已有角色：
-${chars}
-
-已有伏笔：
-${fs}
-${hint}
-
-请提取情节进展，严格按以下JSON格式返回：
-{"core_event":"核心事件(1-3句话)","plot_status":"情节线状态变化","character_changes":"角色变化","foreshadowing_ops":"伏笔操作","mood":"情绪基调"}`,
-  }
-  pendingStreamType = 'plot_progress'
-  showProgressDialog.value = false
-  showPromptEditor.value = true
-}
-
-// Prompt 确认后流式生成情节进展
-const handlePromptConfirmPlotProgress = (data: { system: string; user: string }) => {
-  showPromptEditor.value = false
-  showStreamOutput.value = true
-  setTimeout(() => {
-    streamRef.value?.startStreaming()
-    streamController = aiStream({
-      messages: [{ role: 'system', content: data.system }, { role: 'user', content: data.user }],
-      temperature: 0.5,
-      max_tokens: 1500,
-    }, {
-      onThinking: (text) => streamRef.value?.appendThinking(text),
-      onContent: (text) => streamRef.value?.appendContent(text),
-      onDone: () => streamRef.value?.setDone(),
-      onError: (msg) => streamRef.value?.setError(msg),
-    })
-  }, 100)
-}
-
-// 流式完成：填入情节进展表单
-const handleStreamCompletePlotProgress = (content: string) => {
-  showStreamOutput.value = false
-  try {
-    let jsonStr = content
-    const match = content.match(/```(?:json)?\s*\n?(\{[\s\S]*?\})\s*```/)
-    if (match) jsonStr = match[1]
-    else { const b = content.match(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/); if (b) jsonStr = b[0] }
-    const data = JSON.parse(jsonStr)
-    progressForm.value.core_event = data.core_event || ''
-    progressForm.value.plot_status = data.plot_status || ''
-    progressForm.value.character_changes = data.character_changes || ''
-    progressForm.value.foreshadowing_ops = data.foreshadowing_ops || ''
-    progressForm.value.mood = data.mood || ''
-    ElMessage.success('AI已生成情节进展，请审核后保存')
-  } catch {
-    progressForm.value.core_event = content
-    ElMessage.warning('AI返回格式异常，已填入核心事件，请手动调整')
-  }
-  showProgressDialog.value = true
-}
-
-// 保存情节进展
-const handleSaveProgress = async () => {
-  if (!progressForm.value.core_event?.trim()) {
-    ElMessage.warning('请填写核心事件')
-    return
-  }
-  try {
-    const cid = await autoSaveIfCreate()
-    if (!cid) return
-    await api.post(`/projects/${projectId}/plot-progress`, {
-      chapter_id: cid,
-      ...progressForm.value,
-    })
-    ElMessage.success('情节进展已保存')
-    showProgressDialog.value = false
-  } catch (error: any) {
-    ElMessage.error(error?.message || '保存失败')
-  }
-}
-
-// 记录情节进展（旧入口，保留兼容）
-const handleRecordProgress = () => {
-  progressForm.value = { core_event: '', plot_status: '', character_changes: '', foreshadowing_ops: '', mood: '' }
-  openProgressDialog()
-}
-
-// 计算字数
-const wordCount = computed(() => {
-  return chapter.value?.content?.length || 0
-})
-
-// 预计阅读时间
+const wordCount = computed(() => chapter.value?.content?.length || 0)
 const readTime = computed(() => {
   const minutes = Math.ceil(wordCount.value / 500)
   return minutes < 1 ? '< 1' : minutes
 })
-
-// Markdown 渲染
 const renderedContent = computed(() => {
   const md = chapter.value?.content || ''
   if (!md) return ''
-  try {
-    return marked.parse(md, { breaks: true })
-  } catch {
-    return md.replace(/\n/g, '<br>')
-  }
+  try { return marked.parse(md, { breaks: true }) } catch { return md.replace(/\n/g, '<br>') }
 })
-
-// 获取角色颜色
-const getRoleColor = (type) => {
-  const colors = { main: '#6366f1', supporting: '#8b5cf6', minor: '#a78bfa' }
+const getRoleColor = (type: string) => {
+  const colors: Record<string, string> = { main: '#6366f1', supporting: '#8b5cf6', minor: '#a78bfa' }
   return colors[type] || '#a78bfa'
 }
-
-// 获取伏笔状态
-const getFSStatus = (status) => {
-  const map = { active: '待回收', resolved: '已回收', abandoned: '已放弃' }
+const getFSStatus = (status: string) => {
+  const map: Record<string, string> = { active: '待回收', resolved: '已回收', abandoned: '已放弃' }
   return map[status] || status
 }
-
-// 切换全屏
-const toggleFullscreen = () => {
-  isFullscreen.value = !isFullscreen.value
-}
-
-// ==================== 自动保存 + 离开提醒 ====================
-
-// 内容变化监听，触发自动保存
-watch(
-  () => chapter.value?.content,
-  (newContent) => {
-    if (!newContent && newContent !== '') return
-    if (newContent === lastSavedContent) return
-    isDirty = true
-    saveStatus.value = 'unsaved'
-    scheduleAutoSave()
-  }
-)
-
-watch(
-  () => chapter.value?.title,
-  () => {
-    if (!chapter.value) return
-    isDirty = true
-    saveStatus.value = 'unsaved'
-    scheduleAutoSave()
-  }
-)
-
-const scheduleAutoSave = () => {
-  if (autoSaveTimer) clearTimeout(autoSaveTimer)
-  if (isCreateMode.value) return  // 新建模式不自动保存（首次由 autoSaveIfCreate 处理）
-  autoSaveTimer = setTimeout(() => {
-    silentSave()
-  }, 30000)
-}
-
-const silentSave = async () => {
-  if (!isDirty || isCreateMode.value || saving.value) return
-  if (!chapter.value?.title?.trim()) return
-  saving.value = true
-  saveStatus.value = 'saving'
-  try {
-    await api.put(`/chapters/${chapterId}`, {
-      title: chapter.value.title,
-      content: chapter.value.content,
-      notes: chapter.value.notes || '',
-      blueprint: chapter.value.blueprint || ''
-    })
-    lastSavedContent = chapter.value.content || ''
-    isDirty = false
-    saveStatus.value = 'saved'
-  } catch {
-    saveStatus.value = 'unsaved'
-  } finally {
-    saving.value = false
-  }
-}
-
-// ==================== 选中文本 AI 操作 ====================
-const textareaRef = ref<HTMLTextAreaElement | null>(null)
-const selectionToolbar = ref({
-  show: false,
-  style: {} as any,
-  loading: false,
-  start: 0,
-  end: 0,
-  text: '',
-})
-
-// 记录鼠标位置用于定位浮层
-let lastMouseY = 0
-const onMouseUp = (e: MouseEvent) => {
-  lastMouseY = e.clientY
-  setTimeout(checkSelection, 10)
-}
-
-const checkSelection = () => {
-  const el = textareaRef.value
-  if (!el) return
-  const start = el.selectionStart
-  const end = el.selectionEnd
-  if (start === end || start === undefined) {
-    selectionToolbar.value.show = false
-    return
-  }
-  const selectedText = el.value.substring(start, end).trim()
-  if (!selectedText || selectedText.length < 5) {
-    selectionToolbar.value.show = false
-    return
-  }
-  // 使用鼠标 Y 坐标定位，相对于 textarea 容器
-  const rect = el.getBoundingClientRect()
-  const relativeY = lastMouseY - rect.top + 20
-  const top = Math.min(Math.max(relativeY, 10), rect.height - 60)
-  selectionToolbar.value = {
-    show: true,
-    style: { position: 'absolute', top: top + 'px', left: '50%', transform: 'translateX(-50%)', zIndex: 9999 },
-    loading: false,
-    start, end, text: selectedText,
-  }
-}
-
-// 渲染角色档案 Markdown
 const renderProfile = (profile: string) => {
   if (!profile) return ''
-  try {
-    return marked.parse(profile, { breaks: true })
-  } catch {
-    return profile.replace(/\n/g, '<br>')
-  }
+  try { return marked.parse(profile, { breaks: true }) } catch { return profile.replace(/\n/g, '<br>') }
 }
+const toggleFullscreen = () => { isFullscreen.value = !isFullscreen.value }
 
-// 改写类型标签
-const rewriteTypeLabel: Record<string, string> = {
-  rewrite: '✏️ 改写',
-  expand: '📝 扩写',
-  shrink: '📎 缩写',
-  dialogue: '💬 对话化',
-}
+// StreamOutput 标题（模板用）
+const streamTitle = computed(() => {
+  const st = getPendingStreamType()
+  if (st === 'rewrite') return (rewriteTypeLabel[rewritePreviewData.value.type] || 'AI 改写') + ' - 预览中'
+  return '🤖 AI 生成章节'
+})
 
-// 改写预览弹窗
-const showRewritePreview = ref(false)
-const rewritePreviewData = ref({ original: '', result: '', type: '' })
-const rewritePreviewEditable = ref('')
+// ==================== 生命周期 ====================
 
-const aiRewrite = (type: string) => {
-  const { text, start, end } = selectionToolbar.value
-  selectionToolbar.value.show = false
-
-  const prompts: Record<string, string> = {
-    rewrite: `请改写以下内容，保持原意但用不同的表达方式，保持相同的风格和长度。只输出改写后的内容，不要加任何解释：\n\n${text}`,
-    expand: `请将以下内容扩写，增加更多细节和描写，使其更丰富生动。只输出扩写后的内容，不要加任何解释：\n\n${text}`,
-    shrink: `请将以下内容精简，去除冗余，保留核心信息，缩短为原文的 50-70%。只输出精简后的内容，不要加任何解释：\n\n${text}`,
-    dialogue: `请将以下叙述改写为对话形式，加入角色的台词和动作描写。只输出对话内容，不要加任何解释：\n\n${text}`,
-  }
-
-  pendingStreamType = 'rewrite'
-  pendingRewriteRange = { start, end, type }
-  showStreamOutput.value = true
-
-  setTimeout(() => {
-    streamRef.value?.startStreaming()
-    streamController = aiStream({
-      messages: [
-        { role: 'user', content: prompts[type] || prompts.rewrite },
-      ],
-      temperature: 0.7,
-      max_tokens: 4000,
-    }, {
-      onThinking: (text) => streamRef.value?.appendThinking(text),
-      onContent: (text) => streamRef.value?.appendContent(text),
-      onDone: () => streamRef.value?.setDone(),
-      onError: (msg) => streamRef.value?.setError(msg),
-    })
-  }, 100)
-}
-
-// 改写流式完成 → 弹出预览确认
-let pendingRewriteRange = { start: 0, end: 0, type: '' }
-
-const handleRewriteComplete = (content: string) => {
-  showStreamOutput.value = false
-  rewritePreviewData.value = {
-    original: selectionToolbar.value.text || '',
-    result: content,
-    type: pendingRewriteRange.type,
-  }
-  rewritePreviewEditable.value = content
-  showRewritePreview.value = true
-}
-
-// 确认替换
-const confirmRewrite = () => {
-  const { start, end } = pendingRewriteRange
-  const content = chapter.value.content || ''
-  chapter.value.content = content.substring(0, start) + rewritePreviewEditable.value + content.substring(end)
-  showRewritePreview.value = false
-  ElMessage.success('已替换')
-}
-
-// 取消改写
-const cancelRewrite = () => {
-  showRewritePreview.value = false
-  ElMessage.info('已取消')
-}
-
-// Ctrl+S / Cmd+S 快捷键
 const handleKeydown = (e: KeyboardEvent) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 's') {
     e.preventDefault()
@@ -785,38 +201,10 @@ onMounted(() => {
   loadData()
   window.addEventListener('keydown', handleKeydown)
 })
-
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
-  if (autoSaveTimer) clearTimeout(autoSaveTimer)
 })
-
-// 离开页面提醒
-onBeforeRouteLeave((to, from, next) => {
-  if (!isDirty) return next()
-  ElMessageBox.confirm(
-    '当前章节有未保存的修改，确定离开吗？',
-    '未保存的修改',
-    {
-      confirmButtonText: '离开（不保存）',
-      cancelButtonText: '留下',
-      type: 'warning',
-    }
-  ).then(() => next()).catch(() => next(false))
-})
-
-// 浏览器关闭/刷新提醒
-const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-  if (isDirty) {
-    e.preventDefault()
-    e.returnValue = ''
-  }
-}
-window.addEventListener('beforeunload', handleBeforeUnload)
-onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnload))
-
 </script>
-
 <template>
   <div class="editor-page" :class="{ 'is-fullscreen': isFullscreen }" v-loading="loading">
     <!-- 顶部导航栏 -->
@@ -1217,7 +605,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', handleBeforeUnl
     <StreamOutput
       ref="streamRef"
       v-model:visible="showStreamOutput"
-      :title="pendingStreamType === 'rewrite' ? (rewriteTypeLabel[pendingRewriteRange.type] || 'AI 改写') + ' - 预览中' : '🤖 AI 生成章节'"
+      :title="streamTitle"
       @complete="handleStreamComplete"
       @stop="handleStreamStop"
     />

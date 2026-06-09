@@ -62,6 +62,8 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     """关闭事件"""
+    from app.services import ai_service
+    await ai_service.close()
     logger.info("👋 小说写作系统关闭")
 
 
